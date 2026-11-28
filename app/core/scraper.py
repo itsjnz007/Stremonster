@@ -106,12 +106,11 @@ class Scraper:
 
     def _ensure_browser(self):
         self._ensure_loop()
-        if Scraper._browser is not None and Scraper._browser.is_connected():
-            return
+        if Scraper._browser is not None and Scraper._browser.is_connected(): return
 
         with Scraper._browser_lock:
-            self.logger.info("Browser is not found or is disconnected, creating now browser instance.")
-            assert Scraper._loop is not None
+            self.logger.warning("Browser is not found or is disconnected, creating now browser instance.")
+            assert Scraper._loop is not None and Scraper._loop.is_running()
             future = asyncio.run_coroutine_threadsafe(self._start_browser_async(), Scraper._loop)
             future.result(timeout=30)
 
