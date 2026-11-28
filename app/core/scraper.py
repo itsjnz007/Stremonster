@@ -282,6 +282,8 @@ class Scraper:
                    name: Optional[str] = None) -> Optional[WebResponse]:
 
         self.logger.info(f"GET stream: {url}")
+        self._ensure_browser()
+        assert Scraper._loop
 
         future = asyncio.run_coroutine_threadsafe(self._get_stream_async(url, stop_event, title=title, name=name), Scraper._loop)
         try:
