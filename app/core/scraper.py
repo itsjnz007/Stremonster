@@ -254,7 +254,7 @@ class Scraper:
                 )
 
         except Exception as e:
-            self.logger.error(f"Scraping error: {e}")
+            self.logger.error(f" [_get_stream_async] Scraping error: {e}")
             if stream_url:
                 return WebResponse(
                     title=title or "Web",
@@ -280,8 +280,6 @@ class Scraper:
     def get_stream(self, url: str, stop_event: Optional[Event] = None,
                    title: Optional[str] = None,
                    name: Optional[str] = None) -> Optional[WebResponse]:
-        self._ensure_browser()
-        assert Scraper._loop is not None
 
         self.logger.info(f"GET stream: {url}")
 
@@ -293,7 +291,7 @@ class Scraper:
                 if result: 
                     return result
         except Exception as e:
-            self.logger.error(f"Scraping error: {e}")
+            self.logger.error(f" [get_stream] Scraping error: {e}")
             return None
 
     def build_response(self, stream_url: Optional[str], subtitles: list[Subtitle] = [], 
