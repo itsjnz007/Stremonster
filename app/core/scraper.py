@@ -19,7 +19,7 @@ from playwright.async_api import Page, Playwright
 STREAM_URL_PATTERN = r'https?://\S*(?:\.m3u8|\.mp4|/hls/|/stream/|/mp4)\S*'
 SUBTITLE_PATTERN   = r'https?://\S*[._/?&#=-](?:vtt|srt|ass)(?:\W|$)'
 IGNORED_REQUEST_PATTERNS = ["google-analytics", "doubleclick", "analytics.google.com"]
-STREAM_IGNORE_PATTERN = r'https?://(?=[^?\s]*www\.google-analytics\.com)\S*'
+STREAM_IGNORE_PATTERN = r'https?://\S*(?:www\.google-analytics\.com|init\.mp4)\S*'
 STREAM_CONTENT_TYPES = [
     "application/vnd.apple.mpegurl",
     "application/x-mpegurl",
