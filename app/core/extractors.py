@@ -87,13 +87,13 @@ class StreamExtractor:
             if subtitles:
                 sync_states = [subtitle.get("synced") for subtitle in subtitles]
                 if all(sync_state is True for sync_state in sync_states):
-                    status = "💬✅ Synced"
+                    status = "💬 Synced"
                 elif any(sync_state is None for sync_state in sync_states):
-                    status = "💬🔄 Syncing"
+                    status = "💬 Syncing"
                 elif any(sync_state is True for sync_state in sync_states):
-                    status = "💬⚠️ Partial sync"
+                    status = "💬 Partial sync"
                 else:
-                    status = "💬❌ Sync failed"
+                    status = "💬 Sync failed"
                 title += f" ({status})"
 
             responses.append(
