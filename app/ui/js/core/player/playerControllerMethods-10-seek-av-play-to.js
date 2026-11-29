@@ -7,6 +7,9 @@ export function createPlayerControllerMethods10() {
 
   return {
     seekAvPlayTo(targetMs, { emitEvents = true } = {}) {
+      if (this.prepareTizenDtsAudioSeek?.(targetMs)) {
+        return true;
+      }
       if (!this.isUsingAvPlay() || this.avplaySeekInFlight) {
         return false;
       }
@@ -214,7 +217,7 @@ export function createPlayerControllerMethods10() {
         this.teardownAvPlay();
         this.playbackEngine = "none";
         this.isPlaying = false;
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
         this.lastPlaybackErrorCode = this.mapAvPlayErrorToMediaCode("timeout");
         this.emitVideoEvent("error", {
           playbackEngine: failedPlaybackEngine,

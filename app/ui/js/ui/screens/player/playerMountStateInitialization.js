@@ -233,6 +233,7 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.postPlaySubtitleOutputHidden = false;
   this.postPlayHiddenTextTrackIndexes = [];
   this.postPlayTrailerMedia = null;
+  this.postPlayTrailerPendingNode = null;
   this.postPlayTrailerMessageHandler = null;
   this.postPlayTrailerGeneration = 0;
   this.postPlayTrailerExitTimer = null;
@@ -388,4 +389,11 @@ export function initializePlayerMountState(params, initialStreamUrl) {
   this.videoListeners = [];
   this.mediaSessionHandlersBound = false;
   this.mediaSessionActions = [];
+  this.hdrPlaybackSourceKey = "";
+  this.hdrPlaybackSourceUrl = "";
+  this.hdrPlaybackKey = "";
+  this.hdrPlaybackFirstCheckedAt = 0;
+  this.hdrPlaybackCheckedAt = 0;
+  this.currentPlaybackIsHdr = undefined;
+  this.hdrPresentationSignature = "";
 }

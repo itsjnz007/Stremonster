@@ -80,7 +80,7 @@ export function createMetaDetailsScreenMethods09() {
     },
     renderSeriesCastTrack(kind = "series") {
       if (!Array.isArray(this.castItems) || !this.castItems.length) {
-        return `<div class="series-insight-empty">No cast information.</div>`;
+        return `<div class="series-insight-empty">${escapeHtml(t("detail.noCast", {}, "No cast information."))}</div>`;
       }
       const className = kind === "movie" ? "movie-cast-track" : "series-cast-track";
       const cards = this.castItems
@@ -92,7 +92,7 @@ export function createMetaDetailsScreenMethods09() {
           return `
           <article class="movie-cast-card focusable series-cast-card"
                    data-action="openCastDetail"
-                   data-cast-id="${person.tmdbId || ""}"
+                   data-cast-id="${escapeAttribute(person.tmdbId || "")}"
                    data-cast-key="${escapeHtml(String(person.tmdbId || `${name}:${person.character || ""}`))}"
                    data-cast-name="${escapeHtml(name)}"
                    data-cast-role="${escapeHtml(person.character || "")}"

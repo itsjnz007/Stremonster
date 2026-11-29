@@ -22,6 +22,12 @@ export function createMetaDetailsScreenMethods02() {
       this.commentOverlayDialog?.destroy();
       this.commentOverlayDialog = null;
       this.commentOverlay = null;
+      this.activeRatingDialog?.close?.();
+      this.activeRatingDialog = null;
+      if (this.detailMessageTimer) {
+        clearTimeout(this.detailMessageTimer);
+        this.detailMessageTimer = null;
+      }
       this.params = params;
       this.isBackNavigation = Boolean(navigationContext?.isBackNavigation);
       this.pendingEpisodeSelection = null;
@@ -67,6 +73,7 @@ export function createMetaDetailsScreenMethods02() {
       this.isTrailerPlaying = false;
       this.trailerPlaybackMode = null;
       this.trailerVisualReady = false;
+      this.trailerUnmuteFallbackTimer = null;
       this.trailerHasAutoplayed = false;
       this.trailerMuted = false;
       this.trailerSubtitlesEnabled = false;

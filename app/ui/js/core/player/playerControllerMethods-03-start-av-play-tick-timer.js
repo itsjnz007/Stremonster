@@ -64,7 +64,7 @@ export function createPlayerControllerMethods03() {
       try {
         this.video.pause();
         this.isPlaying = false;
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
       } catch (_) {
         // Ignore pause failures while the media element is still loading.
       }
@@ -84,7 +84,7 @@ export function createPlayerControllerMethods03() {
           });
         }
         this.isPlaying = true;
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
       } catch (error) {
         if (!this.isExpectedPlayInterruption(error)) {
           console.warn("Playback start after startup gate rejected", error);
@@ -122,7 +122,7 @@ export function createPlayerControllerMethods03() {
           try {
             avplay?.pause?.();
             this.isPlaying = false;
-            this.syncWebOsPlaybackKeepAwake();
+            this.syncPlaybackKeepAwake();
             this.stopAvPlayTickTimer();
           } catch (_) {
             // Ignore AVPlay pause failures while replacing the source.
@@ -215,14 +215,57 @@ export function createPlayerControllerMethods03() {
         logTizenAvPlayDebug("Tizen AVPlay seek in flight; delaying playback start until it settles");
         return true;
       }
-      this.selectPendingAvPlayAudioTrackBeforeStart(avplay);
+      const playToken = this.playRequestToken;
+      const switchedAudioBeforeStart = this.selectPendingAvPlayAudioTrackBeforeStart(avplay);
+      // Switching the audio track after prepareAsync() or a resume seekTo()
+      // leaves AVPlay's demuxer cursor several seconds ahead for the newly
+      // selected audio stream, muting audio until video catches up. Resync with
+      // a silent seekTo() before play() so audio and video PTS align immediately.
+      if (switchedAudioBeforeStart && typeof this.seekAvPlayTo === "function" && typeof avplay.seekTo === "function") {
+        let currentMs = Number(this.avplayCurrentTimeMs || 0);
+        try {
+          const nativeCurrentMs = Number(avplay.getCurrentTime?.() || 0);
+          if (Number.isFinite(nativeCurrentMs) && nativeCurrentMs > 0) {
+            currentMs = nativeCurrentMs;
+          }
+        } catch (_) {
+          // Keep the cached position when getCurrentTime() is unavailable.
+        }
+        const normalizedCurrentMs = Number.isFinite(currentMs) && currentMs > 0 ? Math.floor(currentMs) : 0;
+        // A live stream must never be repositioned: seekTo() is limited to the
+        // DVR window and AVPlay reports its loaded window as a duration.
+        let isLivePlayback = Boolean(this.isLivePlaybackItemType?.());
+        if (!isLivePlayback) {
+          try {
+            const isLive = avplay.getStreamingProperty?.("IS_LIVE");
+            isLivePlayback = isLive === "1" || String(isLive).toLowerCase() === "true";
+          } catch (_) {
+            // Keep the item-type signal when the firmware cannot report IS_LIVE.
+          }
+        }
+        const canResyncSeek = !isLivePlayback && (normalizedCurrentMs > 0 || Number(this.avplayDurationMs || 0) > 0);
+        if (canResyncSeek) {
+          const resyncTargetMs = Math.max(0, normalizedCurrentMs - 1);
+          logTizenAvPlayDebug("Tizen AVPlay resyncing seek after pre-start audio switch", {
+            targetMs: resyncTargetMs,
+            state: this.getAvPlayState()
+          });
+          const pendingStart = { syncTracks };
+          this.avplayStartAfterSeek = pendingStart;
+          const resyncStarted = this.seekAvPlayTo(resyncTargetMs, { emitEvents: false });
+          if (resyncStarted || this.avplayStartAfterSeek !== pendingStart) {
+            return true;
+          }
+          this.avplayStartAfterSeek = null;
+        }
+      }
       try {
         avplay.play?.();
         // AVPlay can report a startup error and still complete preparation. A
         // successful play call means that transient code must not remain fatal.
         this.lastPlaybackErrorCode = 0;
         this.isPlaying = true;
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
         this.reapplyAvPlayPlaybackRate();
         this.reapplyTizenAvPlayDisplayRect();
         this.reapplyTizenAvPlayDisplayRect(250);
@@ -230,7 +273,7 @@ export function createPlayerControllerMethods03() {
         this.emitVideoEvent("playing", { playbackEngine: this.playbackEngine });
         [0, 250, 750, 1500].forEach((delayMs) => {
           setTimeout(() => {
-            if (!this.isUsingAvPlay()) {
+            if (!this.isUsingAvPlay() || this.playRequestToken !== playToken) {
               return;
             }
             this.reapplyAvPlayPlaybackRate();
@@ -240,7 +283,7 @@ export function createPlayerControllerMethods03() {
         });
         setTimeout(
           () => {
-            if (!this.isUsingAvPlay()) {
+            if (!this.isUsingAvPlay() || this.playRequestToken !== playToken) {
               return;
             }
             this.reapplyAvPlayPlaybackRate();
@@ -257,7 +300,7 @@ export function createPlayerControllerMethods03() {
       } catch (error) {
         this.lastPlaybackErrorCode = this.mapAvPlayErrorToMediaCode(error?.name || error?.message || error);
         this.isPlaying = false;
-        this.syncWebOsPlaybackKeepAwake();
+        this.syncPlaybackKeepAwake();
         this.emitVideoEvent("error", {
           playbackEngine: this.playbackEngine,
           mediaErrorCode: this.lastPlaybackErrorCode

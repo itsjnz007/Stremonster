@@ -7,7 +7,6 @@ import {
   buildOrderedHomeCatalogItems,
   toDisplayTypeLabel
 } from "../../../core/addons/homeCatalogs.js";
-import { Platform } from "../../../platform/index.js";
 import { isMediaServerResumeRow } from "../home/homeUtils.js";
 import { ExperienceModeStore } from "../../../data/local/experienceModeStore.js";
 import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
@@ -108,6 +107,10 @@ export const CatalogOrderScreen = {
     if (!container || !target) {
       return;
     }
+    if (this.focusRow === 0) {
+      container.scrollTop = 0;
+      return;
+    }
     const anchor = target.closest(".catalog-order-card") || target;
     const pad = 56;
     const containerRect = container.getBoundingClientRect();
@@ -164,7 +167,12 @@ export const CatalogOrderScreen = {
       keys: this.model.items.map((entry) => entry.key),
       lockedKeys: this.model.items.filter((entry) => entry.isPinnedToTop).map((entry) => entry.key)
     });
+    if (!beginReorder(this.reorderSession, key)) {
+      this.reorderSession = null;
+      return;
+    }
     this.focusRow = this.model.items.findIndex((entry) => entry.key === key);
+    this.focusCol = 0;
     void this.render();
   },
   async moveReorder(delta) {
@@ -184,9 +192,15 @@ export const CatalogOrderScreen = {
     if (!isReordering(this.reorderSession)) {
       return false;
     }
-    cancelReorder(this.reorderSession);
-    HomeCatalogStore.setOrder(this.reorderSession.keys);
+    const movingKey = this.reorderSession.movingKey;
+    const restoredKeys = cancelReorder(this.reorderSession);
+    HomeCatalogStore.setOrder(restoredKeys);
     this.reorderSession = null;
+    const restoredRow = restoredKeys.indexOf(movingKey);
+    if (restoredRow >= 0) {
+      this.focusRow = restoredRow;
+      this.focusCol = 0;
+    }
     await this.render();
     return true;
   },
@@ -226,8 +240,12 @@ export const CatalogOrderScreen = {
         if (!item.isPinnedToTop && !reorderLocked) {
           cols.push(0);
         }
-        cols.push(1);
-        this.setRowColumns(index, cols);
+        if (!reorderLocked) {
+          cols.push(1);
+        }
+        if (cols.length) {
+          this.setRowColumns(index, cols);
+        }
 
         const reorderControl = item.isPinnedToTop
           ? `<span class="catalog-order-action catalog-order-pinned-mark" aria-hidden="true"><span class="material-icons">lock</span></span>`
@@ -235,7 +253,7 @@ export const CatalogOrderScreen = {
                     class="catalog-order-action catalog-order-reorder ${reorderLocked ? "is-disabled" : "catalog-order-focusable"}"
                     ${reorderLocked ? 'tabindex="-1" aria-disabled="true"' : `data-row="${index}" data-col="0" data-action="${isMoving ? "done" : "reorder"}" data-key="${escapeHtml(item.key)}" tabindex="-1"`}>
               <span class="material-icons" aria-hidden="true">${isMoving ? "check" : "reorder"}</span>
-              ${isMoving ? `<span class="catalog-order-done-label">Done</span>` : ""}
+              ${isMoving ? `<span class="catalog-order-done-label">${escapeHtml(t("common.done", "Done"))}</span>` : ""}
             </button>`;
 
         return `
@@ -247,7 +265,7 @@ export const CatalogOrderScreen = {
                 ? `${item.addonName} • ${t("catalog_order_pinned_to_top", "Pinned to top")}`
                 : item.addonName
             )}</p>
-            ${item.isDisabled ? '<p class="catalog-order-card-disabled">Disabled on Home</p>' : ""}
+            ${item.isDisabled ? `<p class="catalog-order-card-disabled">${escapeHtml(t("catalog_order_disabled_on_home", "Disabled on Home"))}</p>` : ""}
           </div>
           <div class="catalog-order-card-actions">
             ${reorderControl}
@@ -256,7 +274,7 @@ export const CatalogOrderScreen = {
                     ${reorderLocked ? 'tabindex="-1" aria-disabled="true"' : `data-row="${index}" data-col="1"`}
                     data-action="toggle"
                     data-disable-key="${escapeHtml(item.disableKey)}"
-                    tabindex="-1">${item.isDisabled ? "Enable" : "Disable"}</button>
+                    tabindex="-1">${escapeHtml(item.isDisabled ? t("catalog_order_enable", "Enable") : t("catalog_order_disable", "Disable"))}</button>
           </div>
         </article>
       `;
@@ -266,10 +284,10 @@ export const CatalogOrderScreen = {
     this.container.innerHTML = `
       <div class="catalog-order-shell">
         <main class="catalog-order-main">
-          <h1 class="catalog-order-title">Reorder Home Catalogs</h1>
-          <p class="catalog-order-subtitle">This controls catalog row order on Home (Classic + Modern + Grid).</p>
+          <h1 class="catalog-order-title">${escapeHtml(t("catalog_order_title", "Reorder Home Catalogs"))}</h1>
+          <p class="catalog-order-subtitle">${escapeHtml(t("catalog_order_subtitle", "This controls catalog row order on Home (Classic + Modern + Grid)."))}</p>
           <section class="catalog-order-list">
-            ${this.model.items.length ? itemsHtml : '<p class="catalog-order-empty">No home catalogs available yet.</p>'}
+            ${this.model.items.length ? itemsHtml : `<p class="catalog-order-empty">${escapeHtml(t("catalog_order_empty", "No home catalogs available yet."))}</p>`}
           </section>
         </main>
         <div class="catalog-order-pinned-notice hidden" role="status">
@@ -340,14 +358,12 @@ export const CatalogOrderScreen = {
       if (reorderCode === 13) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
+        if (event?.repeat) {
+          return;
+        }
         await this.finishReorder();
         return;
       }
-    }
-    if (Platform.isBackEvent(event)) {
-      event?.preventDefault?.();
-      await Router.back();
-      return;
     }
 
     const code = Number(event?.keyCode || 0);
@@ -365,13 +381,16 @@ export const CatalogOrderScreen = {
       // the action runs twice and rows jump two slots at a time.
       event?.preventDefault?.();
       event?.stopPropagation?.();
+      if (event?.repeat) {
+        return;
+      }
       await this.activateFocused();
     }
   },
 
-  async consumeBackRequest() {
+  consumeBackRequest() {
     if (isReordering(this.reorderSession)) {
-      await this.cancelReorderState();
+      void this.cancelReorderState();
       return true;
     }
     return false;
@@ -392,11 +411,11 @@ export const CatalogOrderScreen = {
     this.container.innerHTML = `
       <div class="catalog-order-shell">
         <main class="catalog-order-main">
-          <h1 class="catalog-order-title">Reorder Home Catalogs</h1>
-          <p class="catalog-order-subtitle">This controls catalog row order on Home (Classic + Modern + Grid).</p>
+          <h1 class="catalog-order-title">${escapeHtml(t("catalog_order_title", "Reorder Home Catalogs"))}</h1>
+          <p class="catalog-order-subtitle">${escapeHtml(t("catalog_order_subtitle", "This controls catalog row order on Home (Classic + Modern + Grid)."))}</p>
           <section class="catalog-order-list catalog-order-loading">
             ${renderLoadingIndicator()}
-            <span>Loading...</span>
+            <span>${escapeHtml(t("common.loading", "Loading..."))}</span>
           </section>
         </main>
       </div>

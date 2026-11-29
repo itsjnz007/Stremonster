@@ -1,9 +1,14 @@
-import { IMDB_RATINGS_API_BASE_URL, IMDB_TAPFRAME_API_BASE_URL } from "../../config.js";
+import { IMDB_RATINGS_API_BASE_URL } from "../../config.js";
+import { withRequestTimeout } from "../../core/network/requestTimeout.js";
 import { alignEpisodeRatings } from "./episodeRatingsAlignment.js";
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
+const CIRCUIT_BREAKER_FAILURE_THRESHOLD = 3;
+const CIRCUIT_BREAKER_COOLDOWN_MS = 15 * 60 * 1000;
 const CACHE = new Map();
 const IN_FLIGHT = new Map();
+let consecutiveNetworkFailures = 0;
+let circuitOpenUntilMs = 0;
 
 function normalizeBaseUrl(value = "") {
   const normalized = String(value || "").trim();
@@ -14,23 +19,19 @@ function normalizeBaseUrl(value = "") {
 }
 
 async function fetchJson(url, timeoutMs = 4500) {
-  const controller = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const response = await fetch(url, {
-      method: "GET",
-      signal: controller?.signal
-    });
-    if (!response.ok) {
-      return null;
-    }
-    return await response.json();
+    return await withRequestTimeout(async (signal) => {
+      const response = await fetch(url, {
+        method: "GET",
+        ...(signal ? { signal } : {})
+      });
+      if (!response.ok) {
+        return { ok: false, data: null, networkFailure: false };
+      }
+      return { ok: true, data: await response.json(), networkFailure: false };
+    }, timeoutMs);
   } catch (_) {
-    return null;
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
+    return { ok: false, data: null, networkFailure: true };
   }
 }
 
@@ -81,13 +82,6 @@ function toSeasonRatings(ratings) {
   return seasons;
 }
 
-function normalizeImdbId(value) {
-  const normalized = String(value || "")
-    .trim()
-    .split(":")[0];
-  return /^tt\d+$/i.test(normalized) ? normalized : "";
-}
-
 function normalizeTmdbId(value) {
   const normalized = Number(value || 0);
   return Number.isInteger(normalized) && normalized > 0 ? normalized : 0;
@@ -109,10 +103,27 @@ async function getExternalEpisodesById({ baseUrl, id, cacheKey }) {
     return IN_FLIGHT.get(cacheKey);
   }
 
+  if (circuitOpenUntilMs > now) {
+    return [];
+  }
+  if (circuitOpenUntilMs > 0 && circuitOpenUntilMs <= now) {
+    circuitOpenUntilMs = 0;
+    consecutiveNetworkFailures = 0;
+  }
+
   const request = (async () => {
     const url = `${normalizedBaseUrl}api/shows/${encodeURIComponent(String(id))}/season-ratings`;
-    const payload = await fetchJson(url);
-    const mapped = payload ? mapExternalEpisodes(payload) : [];
+    const result = await fetchJson(url);
+    if (result.networkFailure) {
+      consecutiveNetworkFailures += 1;
+      if (consecutiveNetworkFailures >= CIRCUIT_BREAKER_FAILURE_THRESHOLD) {
+        circuitOpenUntilMs = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS;
+      }
+      return [];
+    }
+    consecutiveNetworkFailures = 0;
+    circuitOpenUntilMs = 0;
+    const mapped = result.ok && result.data ? mapExternalEpisodes(result.data) : [];
     CACHE.set(cacheKey, {
       value: mapped,
       expiresAt: Date.now() + CACHE_TTL_MS
@@ -126,27 +137,26 @@ async function getExternalEpisodesById({ baseUrl, id, cacheKey }) {
   return request;
 }
 
-async function getExternalEpisodes(normalizedImdbId, normalizedTmdbId) {
-  if (normalizedImdbId) {
-    const primary = await getExternalEpisodesById({
-      baseUrl: IMDB_TAPFRAME_API_BASE_URL,
-      id: normalizedImdbId,
-      cacheKey: `imdb:${normalizedImdbId}`
-    });
-    if (primary.some((entry) => entry.rating != null)) {
-      return primary;
-    }
-  }
+export function resetImdbEpisodeRatingsCircuitBreaker() {
+  consecutiveNetworkFailures = 0;
+  circuitOpenUntilMs = 0;
+}
 
-  if (normalizedTmdbId) {
-    return getExternalEpisodesById({
-      baseUrl: IMDB_RATINGS_API_BASE_URL,
-      id: normalizedTmdbId,
-      cacheKey: `tmdb:${normalizedTmdbId}`
-    });
-  }
+export function __resetImdbEpisodeRatingsRepositoryForTests() {
+  CACHE.clear();
+  IN_FLIGHT.clear();
+  resetImdbEpisodeRatingsCircuitBreaker();
+}
 
-  return [];
+async function getExternalEpisodes(normalizedTmdbId) {
+  if (!normalizedTmdbId) {
+    return [];
+  }
+  return getExternalEpisodesById({
+    baseUrl: IMDB_RATINGS_API_BASE_URL,
+    id: normalizedTmdbId,
+    cacheKey: `tmdb:${normalizedTmdbId}`
+  });
 }
 
 export const imdbEpisodeRatingsRepository = {
@@ -154,13 +164,12 @@ export const imdbEpisodeRatingsRepository = {
    * Ratings by season in the add-on's own numbering: pass the add-on's episodes
    * (see addonEpisodeAirDates) so a split into other seasons still lines up.
    */
-  async getEpisodeRatings({ imdbId, tmdbId, addonEpisodes = [] } = {}) {
-    const normalizedImdbId = normalizeImdbId(imdbId);
+  async getEpisodeRatings({ tmdbId, addonEpisodes = [] } = {}) {
     const normalizedTmdbId = normalizeTmdbId(tmdbId);
-    if (!normalizedImdbId && !normalizedTmdbId) {
+    if (!normalizedTmdbId) {
       return {};
     }
-    const episodes = await getExternalEpisodes(normalizedImdbId, normalizedTmdbId);
+    const episodes = await getExternalEpisodes(normalizedTmdbId);
     return toSeasonRatings(alignEpisodeRatings(addonEpisodes, episodes));
   },
 
