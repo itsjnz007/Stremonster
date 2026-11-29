@@ -8,8 +8,9 @@ from app.models.responses import ExternalWebResponse, Subtitle, WebResponse
 from app.sources import torrentio as torrentio_module
 from flask import Flask, request, send_from_directory
 from flask.wrappers import Response
+from werkzeug.exceptions import NotFound
 from app.core.logger import Logger
-from app.config import MANIFEST_CATALOG, MANIFEST_MIGRATE, MANIFEST_TORRENTS, MANIFEST_WEB, USE_CACHE_UPTO
+from app.config import CACHE_DIR, MANIFEST_CATALOG, MANIFEST_MIGRATE, MANIFEST_TORRENTS, MANIFEST_WEB, USE_CACHE_UPTO
 from app.core.caching import TmdbCache, WebCache, TorrentCache, processing_cache
 from app.core.multithreading import MultiThreading
 from app.core.proxy import respond_with, Proxy
@@ -161,6 +162,29 @@ def get_web_subtitles(type: str, id: str) -> Response:
 
     logger.warning(f"No cached subtitles found for {type} with ID {id}. Returning empty list.")
     return respond_with({'subtitles': []})
+
+
+@app.route('/web/subtitles/<id>/<filename>')
+def get_synced_subtitle(id: str, filename: str) -> Response:
+    logger.info(f"GET /web/subtitles/{id}/{filename}")
+
+    logger.info(f"Serving synchronized subtitle {filename} for {id}")
+    subtitle_directory = (Path(CACHE_DIR) / "subtitles").resolve()
+    try:
+        resp = send_from_directory(
+            str(subtitle_directory),
+            filename,
+            mimetype="text/plain",
+        )
+
+        resp.headers['Access-Control-Allow-Origin'] = '*'
+        resp.headers['Access-Control-Allow-Headers'] = '*'
+
+        return resp
+    
+    except NotFound:
+        logger.error(f"Synchronized subtitle not found: {filename} for {id}")
+        return Response("Synced subtitle not found", status=404)
 
 
 

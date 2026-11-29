@@ -22,8 +22,11 @@ from app.sources.anime import miruro as miruro, vidnest as vidnest, four_animo a
 from app.sources.regional import tamilblasters as tamilblasters, moviesda as moviesda, tamilmv as tamilmv
 from app.core.caching import TmdbCache, WebCache
 from app.config import TUNNEL_URL, USE_CACHE_UPTO
+from app.core.subtitles import Subtitles
 from app.external.tmdb import Tmdb
 from app.external.anilist import AniBridgeV3Resolver
+from app.external.opensubtitles import OpenSubtitles
+from requests.exceptions import RequestException
 
 
 # General Scrapers
@@ -56,6 +59,7 @@ tamilmv_scraper = tamilmv.TamilMv()
 
 # Other
 anibride = AniBridgeV3Resolver()
+open_subtitles = OpenSubtitles()
 
 
 class StreamExtractor:
@@ -76,21 +80,41 @@ class StreamExtractor:
 
     def build_web_response(self, id: str, type: str, streams: List[WebResponse], stream_idx: int, unified: bool = False) -> List[WebResponse]:
         imdb_id = id.split(':')[0] if type == 'series' else id
-        # if len(streams) > 1: unified = False
-        return [WebResponse(
-            title = "from\n" + streams[idx]['title'],
-            name = streams[idx]['name'],
-            url = streams[idx]['url']+f"&index={stream_idx}:{idx}" if not unified else self.build_unified_stream_url(id, idx, streams[idx]['contentType']),
-            headers = {},
-            subtitles = streams[idx]['subtitles'],
-            contentType = streams[idx]['contentType'],
-            behaviorHints = BehaviorHints(
-                bingeGroup=imdb_id
-            ),
-            cacheMaxAge=0,
-            staleRevalidate=0,
-            staleError=0
-        ) for idx in range(len(streams))]
+        responses: List[WebResponse] = []
+        for idx, stream in enumerate(streams):
+            title = "from\n" + stream["title"]
+            subtitles = stream["subtitles"]
+            if subtitles:
+                sync_states = [subtitle.get("synced") for subtitle in subtitles]
+                if all(sync_state is True for sync_state in sync_states):
+                    status = "💬✅ Synced"
+                elif any(sync_state is None for sync_state in sync_states):
+                    status = "💬🔄 Syncing"
+                elif any(sync_state is True for sync_state in sync_states):
+                    status = "💬⚠️ Partial sync"
+                else:
+                    status = "💬❌ Sync failed"
+                title += f" ({status})"
+
+            responses.append(
+                WebResponse(
+                    title=title,
+                    name=stream["name"],
+                    url=(
+                        stream["url"] + f"&index={stream_idx}:{idx}"
+                        if not unified
+                        else self.build_unified_stream_url(id, idx, stream["contentType"])
+                    ),
+                    headers={},
+                    subtitles=subtitles,
+                    contentType=stream["contentType"],
+                    behaviorHints=BehaviorHints(bingeGroup=imdb_id),
+                    cacheMaxAge=0,
+                    staleRevalidate=0,
+                    staleError=0,
+                )
+            )
+        return responses
 
     def extract(self, id: str, type: str, seek: int = 1, user_agent: Optional[str] = None) -> List[WebResponse] | None:
         cache: Optional[dict[str, Any]] = self.web_cache.get(id, USE_CACHE_UPTO)
@@ -111,6 +135,46 @@ class StreamExtractor:
                 for idx in range(len(streams))
             ]
         
+
+        def subtitle_sync() -> None:
+            cached_results: Optional[dict[str, Any]] = self.web_cache.get(id, USE_CACHE_UPTO)
+            if not cached_results:
+                self.logger.error(f"No cached streams available for subtitle sync for ID {id}.")
+                return
+
+            try:
+                external_subtitles = open_subtitles.get_subtitles(id, type=type, lang="eng")[:1]
+                # TODO: If there are multiple streams, we do not want to sync subs for all of the again.
+            except (RequestException, ValueError) as error:
+                self.logger.warning(
+                    f"Unable to fetch OpenSubtitles for {id}; using included subtitles: {error}"
+                )
+                external_subtitles = []
+            stream_groups: List[List[WebResponse]] = cached_results.get("streams", [])
+            subtitle_syncer = Subtitles()
+            for stream_group in stream_groups:
+                for stream_response in stream_group:
+                    subtitles = stream_response["subtitles"]
+                    if external_subtitles:
+                        subtitles = external_subtitles.copy()
+
+                    if subtitles:
+                        response_for_sync: WebResponse = {
+                            **stream_response,
+                            "subtitles": subtitles,
+                        }
+                        synced_subtitles = subtitle_syncer.sync_subtitles(
+                            id,
+                            response_for_sync,
+                            type,
+                        )
+                        if synced_subtitles:
+                            self.web_cache.update(
+                                id,
+                                stream_response["url"],
+                                synced_subtitles,
+                            )
+
 
         def process_results(tasks: List[Callable[[Any], Optional[List[WebResponse]]]], seek: int, extend: bool = True) -> List[WebResponse] | None:
             nonlocal seek_state
@@ -142,7 +206,13 @@ class StreamExtractor:
 
                     if response_counter + 1 < seek:
                         self.logger.warning(f"Stream fetch for ID {id} completed with fewer results ({response_counter + 1}) than requested ({seek}).")
-                        process_results(tasks=tasks, seek=seek - (response_counter + 1), extend=True)
+                        process_results(
+                            tasks=tasks,
+                            seek=seek - (response_counter + 1),
+                            extend=True,
+                        )
+
+                    subtitle_sync()
 
                 self.threadpool.run_in_background(lambda _, iterator=results_iter: drain_remaining(iterator, seek))
                 if not TUNNEL_URL: raise Exception("TUNNEL_URL is not set. Please set it in the config.")

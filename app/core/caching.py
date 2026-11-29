@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from datetime import datetime, timezone
 from typing import Any, ClassVar
-from app.models.responses import WebResponse
+from app.models.responses import Subtitle, WebResponse
 from app.config import CACHE_DIR
 from app.core.logger import Logger
 from app.core.multithreading import MultiThreading
@@ -136,6 +136,29 @@ class WebCache(Caching):
             else: logger.warning(f"Attempted to extend cache for key '{key}' with empty web_responses list.")
             cache[key]["ts"] = timestamp  # Update timestamp on append
             self._save_to_disk(self._get_cache_path(), cache)
+
+    def update(self, key: str, stream_url: str, subtitles: list[Subtitle]) -> bool:
+        with self._write_lock:
+            cache = self._get_cache()
+            entry = cache.get(key)
+            if entry is None:
+                logger.warning(f"Cannot update subtitles: no web cache entry for key '{key}'.")
+                return False
+
+            updated = False
+            for stream_group in entry["value"].get("streams", []):
+                for stream_response in stream_group:
+                    if stream_response["url"] == stream_url:
+                        stream_response["subtitles"] = copy.deepcopy(subtitles)
+                        updated = True
+
+            if not updated:
+                logger.warning(f"Cannot update subtitles: stream URL not found in cache for key '{key}'.")
+                return False
+
+            entry["ts"] = datetime.now(timezone.utc).isoformat()
+            self._save_to_disk(self._get_cache_path(), cache)
+            return True
     
     def switch_source(self, key: str) -> bool:
         """Switch to the next source in the list for a given key."""

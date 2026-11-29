@@ -9,3 +9,4 @@ dotenv
 filelock
 gunicorn
 pycurl
+ffsubsync

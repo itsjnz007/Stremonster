@@ -17,6 +17,8 @@ class Subtitle(TypedDict):
     lang: str
     url: str
     label: Optional[str]
+    synced: Optional[bool]
+    subtitleFileName: Optional[str]
     
 class WebResponse(TypedDict):
     """Information about the scraped stream."""

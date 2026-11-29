@@ -196,10 +196,12 @@ class Scraper:
             ):
                 subtitle_urls.append(
                     Subtitle(
-                        id=hashlib.sha256(response.url.encode("utf-8")).hexdigest(),
+                        id=hashlib.blake2b(response.url.encode("utf-8"), digest_size=8).hexdigest(),
                         url=response.url,
                         lang="eng",
-                        label="English"
+                        label="English",
+                        synced=None,
+                        subtitleFileName=None
                     )
                 )
                 self.logger.info(f'💬 Subtitles from {domain}: {subtitle_urls}')
