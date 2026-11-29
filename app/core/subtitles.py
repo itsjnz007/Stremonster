@@ -4,7 +4,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import re
 import tempfile, requests, subprocess
-from app.config import CACHE_DIR, TUNNEL_URL
+from app.config import CACHE_DIR, TUNNEL_URL, LOCAL_URL
 import time
 from app.core.logger import Logger
 from app.models.responses import WebResponse, Subtitle
@@ -59,23 +59,26 @@ class Subtitles:
             ffsubsync_executable = Path(sys.executable).with_name(
                 "ffsubsync.exe" if sys.platform == "win32" else "ffsubsync"
             )
+            assert TUNNEL_URL and LOCAL_URL
             try:
                 subprocess.run(
                     [
                         str(ffsubsync_executable),
-                        m3u8_url,
+                        m3u8_url.replace(TUNNEL_URL, LOCAL_URL),
                         "-i",
                         tmp_sub.name,
                         "-o",
                         str(output_file),
+                        # "--start-seconds",
+                        # "1500",
+                        "--max-duration-seconds",
+                        "600",
                         "--split-penalty",
                         "7",
                         "--vad",
                         "webrtc",
-                        # "--max-duration-seconds",
-                        # "100",
-                        "--reference-stream",   # Skips inspecting built-in subs
-                        "0:a:0",                #
+                        "--reference-stream",
+                        "0:a:0",
                     ],
                     check=True,
                     timeout=500,
