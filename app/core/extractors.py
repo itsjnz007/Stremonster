@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from app.models.responses import WebResponse, BehaviorHints
+from app.models.responses import WebResponse, BehaviorHints, Subtitle
 from app.core.multithreading import MultiThreading
 from typing import List, Callable, Any, Optional, Iterator, Tuple
 from app.core.logger import Logger
@@ -150,11 +150,12 @@ class StreamExtractor:
                     f"Unable to fetch OpenSubtitles for {id}; using included subtitles: {error}"
                 )
                 external_subtitles = []
+
             stream_groups: List[List[WebResponse]] = cached_results.get("streams", [])
             subtitle_syncer = Subtitles()
             for stream_group in stream_groups:
                 for stream_response in stream_group:
-                    subtitles = stream_response["subtitles"]
+                    subtitles: List[Subtitle] = stream_response["subtitles"]
                     if external_subtitles:
                         subtitles = external_subtitles.copy()
 
@@ -163,7 +164,7 @@ class StreamExtractor:
                             **stream_response,
                             "subtitles": subtitles,
                         }
-                        synced_subtitles = subtitle_syncer.sync_subtitles(
+                        synced_subtitles: List[Subtitle] = subtitle_syncer.sync_subtitles(
                             id,
                             response_for_sync,
                             type,
@@ -173,6 +174,15 @@ class StreamExtractor:
                                 id,
                                 stream_response["url"],
                                 synced_subtitles,
+                            )
+                        else:
+                            unsynced_subtitles: List[Subtitle] = [
+                                {**sub, "synced": False} for sub in subtitles
+                            ]
+                            self.web_cache.update(
+                                id,
+                                stream_response["url"],
+                                unsynced_subtitles,
                             )
 
 
