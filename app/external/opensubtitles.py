@@ -1,7 +1,9 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+
 from urllib.parse import quote
-
 import requests
-
 from app.config import GENERIC_REQUEST_TIMEOUT
 from app.models.responses import Subtitle
 
@@ -53,3 +55,7 @@ class OpenSubtitles:
             )
 
         return subtitles
+
+    
+if __name__ == "__main__":
+    print(OpenSubtitles().get_subtitles("tt7472896:2:5", "series", "eng"))

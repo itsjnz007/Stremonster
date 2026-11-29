@@ -184,6 +184,8 @@ class StreamExtractor:
                                 stream_response["url"],
                                 unsynced_subtitles,
                             )
+                    else:
+                        self.logger.error(f"Unable to sync subtitle, no subtitle found for id '{id}'")
 
 
         def process_results(tasks: List[Callable[[Any], Optional[List[WebResponse]]]], seek: int, extend: bool = True) -> List[WebResponse] | None:
