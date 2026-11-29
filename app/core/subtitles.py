@@ -56,25 +56,29 @@ class Subtitles:
             tmp_sub.write(resp.text.replace("\r\n", "\n").encode("utf-8"))
             tmp_sub.flush()
 
+            ffsubsync_executable = Path(sys.executable).with_name(
+                "ffsubsync.exe" if sys.platform == "win32" else "ffsubsync"
+            )
             try:
                 subprocess.run(
                     [
-                        "ffsubsync",
+                        str(ffsubsync_executable),
                         m3u8_url,
                         "-i",
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        # "--split-penalty",
-                        # "7",
-                        # "--extract-audio-first",
-                        "--max-duration-seconds",
-                        "100",
+                        "--split-penalty",
+                        "7",
+                        "--vad",
+                        "webrtc",
+                        # "--max-duration-seconds",
+                        # "100",
                         "--reference-stream",   # Skips inspecting built-in subs
                         "0:a:0",                #
                     ],
                     check=True,
-                    timeout=300,
+                    timeout=500,
                 )
                 logger.info(f"Response time: {time.time() - start_time}")
                 return True
