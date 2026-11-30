@@ -31,8 +31,8 @@ class Subtitles:
         self,
         media_url: str,
         wav_path: Path,
-        start_seconds: int = 300,
-        duration_seconds: int = 600,
+        start_seconds: int,
+        duration_seconds: int,
         timeout: int = 180,
     ) -> bool:
         mpv_bin = shutil.which("mpv") or "mpv"
@@ -111,7 +111,7 @@ class Subtitles:
 
         assert TUNNEL_URL and LOCAL_URL
         local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL)
-        start_seconds = 0 # 5 * 60
+        start_seconds = 2 * 60
         max_duration_seconds = 10 * 60
 
         ffsubsync_executable = Path(sys.executable).with_name(
@@ -166,13 +166,13 @@ class Subtitles:
                         "-i",
                         tmp_sub.name,
                         "-o",
-                        # str(output_file),
-                        # "--start-seconds",
+                        str(output_file),
+                        "--start-seconds",
                         f"{start_seconds}",
                         "--max-duration-seconds",
                         f"{max_duration_seconds}",
-                        "--reference-stream",
-                        "0:a:0",
+                        # "--reference-stream",
+                        # "0:a:0",
                     ]
 
                 try:
@@ -243,7 +243,7 @@ if __name__ == "__main__":
     hsl_url = """https://something.dpdns.org/stream.m3u8?url=https%3A%2F%2Fembed.vidrift.net%2Fapi%2Fproxy%2Fhls%3Furl%3Dhttps%253A%252F%252Fsun2.warmsquare.top%252Fr6%252Fma9yIsUHLd1oEUKmveBRDx1P8ibL1Ou6DNCpLAyLCe8U6viQvZ7CUlduC_FzvklcQtX3Le8uhoVKgqZAV2x7XIrDCOCC2bym_vbCEZArOK9TGTnO5Icx5LrshKIvD2Y-VpDuGwARA9lFsDCiXV3-4lg-xMrtXns6plOMPfgkeZqooBoa2KDVD4BhpmP-x2M7f21Y2--Tn7nYZcK2g5QAR7XsVRKBsmyBgW9HrZrfBMHYLvDOMySoaxkRsdp0wRXxszI5vHZCRdMvQ__Xb0t_ukjVwOwE615vUugXKh_80dZerNrWrV_rhjjEnxUY6fZ3DoXDt-0zep56a8JQ2US2xA.m3u8%253Fs%253Ds1.1796046666.4.TF1-HfnMD47tZQiV6EFIIe%26token%3DeyJ0bWRiSWQiOjgxMzU4LCJ0eXBlIjoidHYiLCJzZWFzb24iOjIsImVwaXNvZGUiOjIsInNlc3Npb24iOiJQV2pQeHFpclVRZjFmMDFjNFZJaXp6Y0tNTnR3VFVNYSIsImV4cCI6MTc5NjA2ODI2MX0.pNgp5C7npLz2FH1WgPozQkyAK8tfD5rFEwGp0DxDvEY&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%2Fembed2%2Fplay%22%7D"""
     sub_url = "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1956470196"
 
-    Subtitles().sync_subtitles(
+    Subtitles(keep_debug_files=True).sync_subtitles(
         imdb_id="",
         response=WebResponse( # type: ignore
             title="",
