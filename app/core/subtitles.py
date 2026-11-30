@@ -170,10 +170,17 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        # "--start-seconds",
-                        # f"{start_seconds}",
+                        "--vad",
+                        "webrtc",
+                        "--max-offset-seconds",
+                        "60",
                         "--max-duration-seconds",
                         f"{max_duration_seconds}",
+                        "--segment-count",
+                        "8",
+                        "--parallel-workers",
+                        "4",
+                        "--skip-intro-outro",
                     ]
 
                 try:
@@ -254,7 +261,7 @@ class Subtitles:
     
 
 if __name__ == "__main__":
-    hsl_url = """http://localhost:8000/stream.m3u8?url=https%3A%2F%2Fcdn.milkyway.cymru%2Fproxy%3Fu%3DoyU3f0hFDw_GS1KxmOvf_PU5VDI78fNHPYX9lvkepUJNeCb88SEto9G3WXJi02vP8zDGvlGKHfLg-oL0HfHXiWFNWozxCr1TGrSqGYZ70FLNS78bMb5r12OahQg1O-7SW6E087DVKH_RYToM83loaO4N6i1rf7eDw7DXeAyvVr4&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%2F%22%2C%20%22origin%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%22%7D&bitrate_kbs=375"""
+    hsl_url = """https://something.dpdns.org/stream.m3u8?url=https%3A%2F%2Fcdn.milkyway.cymru%2Fproxy%3Fu%3DoyU3f0hFDw_GS1KxmOvf_PU5VDI78fNHPYX9lvkepUJNeCb88SEto9G3WXJi02vP8zDGvlGKHfLg-oL0HfHXiWFNWozxCr1TGrSqGYZ70FLNS78bMb5r12OahQg1O-7SW6E087DVKH_RYToM83loaO4N6i1rf7eDw7DXeAyvVr4&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%2F%22%2C%20%22origin%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%22%7D&bitrate_kbs=375"""
     sub_url = "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1956559157"
 
     Subtitles(keep_debug_files=True).sync_subtitles(
