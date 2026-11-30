@@ -1,6 +1,6 @@
 # libtorrent-windows-dll
 # tbb
-libtorrent
+# libtorrent - > install from apt instead. /////  sudo apt-get update && sudo apt-get install -y python3-libtorrent
 Flask
 flask_socketio
 requests
