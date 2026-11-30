@@ -158,8 +158,8 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        # "--max-duration-seconds",
-                        # f"{max_duration_seconds}",
+                        "--max-duration-seconds",
+                        f"{max_duration_seconds}",
                         "--skip-intro-outro",
                     ]
                 else:
@@ -171,8 +171,8 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        # "--max-duration-seconds",
-                        # f"{max_duration_seconds}",
+                        "--max-duration-seconds",
+                        f"{max_duration_seconds}",
                         "--skip-intro-outro",
                     ]
 
