@@ -175,9 +175,8 @@ class Subtitles:
                         # "--vad",
                         # "webrtc",
                         "--multi-segment-sync",
-                        "--segment-count",
-                        "32",
-                        "--skip-intro-outro"
+                        "--skip-intro-outro",
+                        "--split-penalty"
                     ]
 
                 try:
