@@ -172,6 +172,8 @@ class Subtitles:
                         str(output_file),
                         # "--max-duration-seconds",
                         # f"{max_duration_seconds}",
+                        "--vad",
+                        "webrtc",
                         "--multi-segment-sync",
                         "--segment-count",
                         "12",
