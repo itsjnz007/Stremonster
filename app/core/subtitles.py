@@ -111,7 +111,7 @@ class Subtitles:
 
         assert TUNNEL_URL and LOCAL_URL
         local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL)
-        start_seconds = 2 * 60
+        start_seconds = 0 # 2 * 60
         max_duration_seconds = 10 * 60
 
         ffsubsync_executable = Path(sys.executable).with_name(
@@ -167,12 +167,10 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        "--start-seconds",
-                        f"{start_seconds}",
+                        # "--start-seconds",
+                        # f"{start_seconds}",
                         "--max-duration-seconds",
                         f"{max_duration_seconds}",
-                        # "--reference-stream",
-                        # "0:a:0",
                     ]
 
                 try:
@@ -240,7 +238,7 @@ class Subtitles:
     
 
 if __name__ == "__main__":
-    hsl_url = """https://something.dpdns.org/stream.m3u8?url=https%3A%2F%2Fembed.vidrift.net%2Fapi%2Fproxy%2Fhls%3Furl%3Dhttps%253A%252F%252Fsun2.warmsquare.top%252Fr6%252Fma9yIsUHLd1oEUKmveBRDx1P8ibL1Ou6DNCpLAyLCe8U6viQvZ7CUlduC_FzvklcQtX3Le8uhoVKgqZAV2x7XIrDCOCC2bym_vbCEZArOK9TGTnO5Icx5LrshKIvD2Y-VpDuGwARA9lFsDCiXV3-4lg-xMrtXns6plOMPfgkeZqooBoa2KDVD4BhpmP-x2M7f21Y2--Tn7nYZcK2g5QAR7XsVRKBsmyBgW9HrZrfBMHYLvDOMySoaxkRsdp0wRXxszI5vHZCRdMvQ__Xb0t_ukjVwOwE615vUugXKh_80dZerNrWrV_rhjjEnxUY6fZ3DoXDt-0zep56a8JQ2US2xA.m3u8%253Fs%253Ds1.1796046666.4.TF1-HfnMD47tZQiV6EFIIe%26token%3DeyJ0bWRiSWQiOjgxMzU4LCJ0eXBlIjoidHYiLCJzZWFzb24iOjIsImVwaXNvZGUiOjIsInNlc3Npb24iOiJQV2pQeHFpclVRZjFmMDFjNFZJaXp6Y0tNTnR3VFVNYSIsImV4cCI6MTc5NjA2ODI2MX0.pNgp5C7npLz2FH1WgPozQkyAK8tfD5rFEwGp0DxDvEY&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%2Fembed2%2Fplay%22%7D"""
+    hsl_url = """https://something.dpdns.org/stream.m3u8?url=https%3A%2F%2Fembed.vidrift.net%2Fapi%2Fproxy%2Fhls%3Furl%3Dhttps%253A%252F%252Fsun2.warmsquare.top%252Fr6%252Fma9yIsUHLd1oEUKmveBRDx1P8ibL1Ou6DNCpLAyLCe8U6viQvZ7CUlduC_FzvklcQtX3Le8uhoVKgqZAV2x7XIrDCOCC2bym_vbCEZArOK9TGTnO5Icx5LrshKIvD2Y-VpDuGwARA9lFsDCiXV3-4qkE8kTPkek3tnmzoPlpD0NEKOY11vokqdt0jjxtkvxJc3qc9CswpFcK6i6wQ7eUvbVBy-02vFb1bYQXZDIEyOyzpeAGeKaYnFyMpe7tiSdGvSbU2pnazQC1CCj6FAvrJJqD1Ofw17eiG3XaBsk25BcbSEFC0I2KMEZaTfecoctOjlFWIrJ-01qsKueFw1YgEQ.m3u8%253Fs%253Ds1.1796055214.4.xDCzKW9anWvOQP3Uh6gnCL%26token%3DeyJ0bWRiSWQiOjgxMzU4LCJ0eXBlIjoidHYiLCJzZWFzb24iOjIsImVwaXNvZGUiOjIsInNlc3Npb24iOiItdmxORkRrVGRSY21hR0xIQTQyRktsUXp6cTl1TXJCOSIsImV4cCI6MTc5NjA3NjgwOX0.1hr_0owyPYLbS6j2JuRwER7cEjIRkgsbgtZ1wT5CphI&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%2Fembed2%2Fplay%22%7D"""
     sub_url = "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1956470196"
 
     Subtitles(keep_debug_files=True).sync_subtitles(
