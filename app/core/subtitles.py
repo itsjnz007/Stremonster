@@ -112,7 +112,7 @@ class Subtitles:
         assert TUNNEL_URL and LOCAL_URL
         local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL)
         # start_seconds = 0 # 2 * 60
-        max_duration_seconds = 10 * 60
+        max_duration_seconds = 15 * 60
 
         ffsubsync_executable = Path(sys.executable).with_name(
             "ffsubsync.exe" if sys.platform == "win32" else "ffsubsync"
