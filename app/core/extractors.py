@@ -195,11 +195,18 @@ class StreamExtractor:
             results_iter = self.threadpool.get_all(tasks[seek_state:seek_state+seek])
             seek_state += seek
             first_result: Optional[List[WebResponse]] = next(results_iter, None)
+            external_subtitles = OpenSubtitles().get_subtitles(id, type=type, lang="eng")
 
 
             if first_result:
                 first_result = append_id_to_streams(first_result)
                 self.logger.debug(f"First result obtained, caching and draining remaining results for ID {id}, first result: {first_result}")
+
+                if external_subtitles:
+                    # Replaces subtitles
+                    for result in first_result:
+                        result['subtitles'] = external_subtitles
+
                 if extend:
                     self.logger.info(f"Extending web cache for ID {id} with seek_state {seek_state}")
                     # if extend_cache: self.web_cache.extend(id, first_result, seek_state=seek_state)
@@ -214,6 +221,11 @@ class StreamExtractor:
                         if response:
                             response_counter += 1
                             response = append_id_to_streams(response)
+                            
+                            if external_subtitles:
+                                # Replaces subtitles
+                                for result in response:
+                                    result['subtitles'] = external_subtitles
                             self.web_cache.extend(id, response, seek_state=seek_state)
 
                     if response_counter + 1 < seek:
