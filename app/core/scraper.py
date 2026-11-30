@@ -201,7 +201,8 @@ class Scraper:
                         lang="eng",
                         label="English",
                         synced=None,
-                        subtitleFileName=None
+                        subtitleFileName=None,
+                        releaseGroup="SUB-UNSYNCED"
                     )
                 )
                 self.logger.info(f'💬 Subtitles from {domain}: {subtitle_urls}')

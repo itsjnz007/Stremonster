@@ -231,6 +231,7 @@ class Subtitles:
                         label=subtitle["label"],
                         synced=True,
                         subtitleFileName=subtitle.get("subtitleFileName"),
+                        releaseGroup="SUB-SYNCED"
                     )
                 )
 
@@ -254,7 +255,8 @@ if __name__ == "__main__":
                     url=sub_url,
                     label="label",
                     synced=False,
-                    subtitleFileName="file.srt"
+                    subtitleFileName="file.srt",
+                    releaseGroup=None
                 )
             ],
             contentType=None,

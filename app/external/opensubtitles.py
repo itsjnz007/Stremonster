@@ -50,7 +50,8 @@ class OpenSubtitles:
                     lang=language or "unknown",
                     label=item.get("subtitleFileName") or item.get("movieReleaseName") or language,
                     subtitleFileName=item.get("subtitleFileName"),
-                    synced=None
+                    synced=None,
+                    releaseGroup=item.get("releaseGroup")
                 )
             )
 
