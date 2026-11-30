@@ -175,7 +175,7 @@ class Subtitles:
                         # "--vad",
                         # "webrtc",
                         # "--multi-segment-sync",
-                        # "--skip-intro-outro",
+                        "--skip-intro-outro",
                         # "--split-penalty"
                     ]
 
