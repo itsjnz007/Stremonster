@@ -15,7 +15,6 @@ from urllib.parse import urlparse
 from threading import Event
 from typing import Optional, Callable, Awaitable
 from playwright.async_api import Page, Playwright
-from app.external.opensubtitles import OpenSubtitles
 
 STREAM_URL_PATTERN = r'https?://\S*(?:\.m3u8|\.mp4|/hls/|/stream/|/mp4)\S*'
 SUBTITLE_PATTERN   = r'https?://\S*[._/?&#=-](?:vtt|srt|ass)(?:\W|$)'
@@ -245,13 +244,6 @@ class Scraper:
                     self.logger.warning(f"Fetch subtitle skipped for {domain} due to timeout.")
                     break
                 await asyncio.sleep(0.1)
-
-            # Insert opensub as a fallback
-            external_subtitles = OpenSubtitles().get_subtitles(id, type=type, lang="eng")
-            if external_subtitles:
-                subtitle_urls.insert( 0,
-                    external_subtitles[0]
-                )
 
             if stream_url:
                 return WebResponse(
