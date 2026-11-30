@@ -174,7 +174,7 @@ class Subtitles:
                         # f"{max_duration_seconds}",
                         "--multi-segment-sync",
                         "--segment-count",
-                        "8",
+                        "12",
                         "--skip-intro-outro"
                     ]
 
