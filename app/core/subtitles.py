@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from app.config import CACHE_DIR, LOCAL_URL, TUNNEL_URL
 from app.core.logger import Logger
 from app.models.responses import Subtitle, WebResponse
+import hashlib
 
 logger = Logger("subtitles")
 SUPPORTED_SUBTITLE_SUFFIXES: frozenset[str] = frozenset(
@@ -193,7 +194,7 @@ class Subtitles:
             logger.info(f"Syncing subtitles for {imdb_id}")
             lang = subtitle.get("lang")
             sub_id = subtitle.get("id")
-            output_file = f"{lang}_{sub_id}.srt"
+            output_file = f"{lang}_{sub_id}_{hashlib.sha256(response["url"].encode("utf-8")).hexdigest()[:4]}.srt"
             synced_file = self._sync(
                 response["url"],
                 subtitle["url"],
