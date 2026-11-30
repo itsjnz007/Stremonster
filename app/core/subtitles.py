@@ -170,17 +170,12 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        "--vad",
-                        "webrtc",
-                        "--max-offset-seconds",
-                        "60",
-                        "--max-duration-seconds",
-                        f"{max_duration_seconds}",
+                        # "--max-duration-seconds",
+                        # f"{max_duration_seconds}",
+                        "--multi-segment-sync",
                         "--segment-count",
                         "8",
-                        "--parallel-workers",
-                        "4",
-                        "--skip-intro-outro",
+                        "--skip-intro-outro"
                     ]
 
                 try:
