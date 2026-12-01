@@ -158,7 +158,7 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        "--multi-segment-sync", "--segment-count", "32",
+                        # "--multi-segment-sync", "--segment-count", "32",
                         # "--max-duration-seconds", f"{max_duration_seconds}",
                         "--skip-intro-outro",
                     ]
@@ -171,9 +171,9 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        "--multi-segment-sync", "--segment-count", "32",
+                        # "--multi-segment-sync", "--segment-count", "32",
                         "--gss", 
-                        # "--max-duration-seconds", f"{max_duration_seconds}",
+                        "--max-duration-seconds", f"{max_duration_seconds}",
                         "--skip-intro-outro",
                         # "--parallel-workers", "4"
                     ]
