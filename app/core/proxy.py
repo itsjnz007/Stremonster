@@ -265,7 +265,7 @@ class Proxy:
     def test_stream(
         stream: WebResponse,
         test_seconds: float = 1.0,
-        network_timeout: int = 15,
+        network_timeout: int = 30,
     ) -> tuple[bool, Optional[int]]:
         url = stream.get("url")
         if not url:
@@ -922,7 +922,7 @@ class Proxy:
             headers=sanitized_headers,
         )
 
-        logger.info(f"{upstream_response.status_code} | {round(time.time() - start_time, 2)}s | Streaming 'id' {id} - 'url' {Parsers.extract_segment_name(media_url)}")
+        logger.info(f"{upstream_response.status_code} | {round(time.time() - start_time, 2)}s | Streaming 'id' {id} - 'url' {media_url} {Parsers.extract_segment_name(media_url)}")
 
         return Proxy.apply_headers(resp)
 
