@@ -153,16 +153,16 @@ class TamilMv(Scraper):
                             f"(found={final_download_url is not None})"
                         )
                         # print("final download btn url -> ", final_download_url)
-
-                        response = WebResponse( # type: ignore
-                            title=f"Tamilmv{' (' + ' + '.join(lang.title() for lang in search_match.languages) + ')' if search_match.languages else ''}" or "Web",
-                            name=search_match.quality or "1080p / 720p",
-                            url=final_download_url,
-                            subtitles=[]
-                        )
-                        results.append(response)
-                        self.logger.debug("Added TamilMV download response")
-                        break
+                        if final_download_url:
+                            response = WebResponse( # type: ignore
+                                title=f"Tamilmv{' (' + ' + '.join(lang.title() for lang in search_match.languages) + ')' if search_match.languages else ''}" or "Web",
+                                name=search_match.quality or "1080p / 720p",
+                                url=final_download_url,
+                                subtitles=[]
+                            )
+                            results.append(response)
+                            self.logger.debug("Added TamilMV download response")
+                            break
 
                     except Exception as e:
                         self.logger.error(f"Error processing quality data: {e}")
