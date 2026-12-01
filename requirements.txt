@@ -10,3 +10,4 @@ filelock
 gunicorn
 pycurl
 ffsubsync
+openai-whisper

@@ -145,7 +145,7 @@ class StreamExtractor:
                 return
 
             try:
-                external_subtitles = open_subtitles.get_subtitles(id, type=type, lang="eng")[:1]
+                external_subtitles = open_subtitles.get_subtitles(id, type=type, lang="eng") #[:1]
                 # TODO: If there are multiple streams, we do not want to sync subs for all of the again.
             except (RequestException, ValueError) as error:
                 self.logger.warning(
@@ -162,6 +162,19 @@ class StreamExtractor:
                         subtitles = external_subtitles.copy()
 
                     if subtitles:
+                        # subtitles = OpenSubtitles().get_subtitles(imdb_id, "movie", lang="eng")
+                        # response: WebResponse = {
+                        #     "title": "subtitle alignment test",
+                        #     "name": "subtitle alignment test",
+                        #     "url": hsl_url,
+                        #     "headers": {},
+                        #     "subtitles": subtitles,
+                        #     "contentType": None,
+                        #     "behaviorHints": None,
+                        #     "cacheMaxAge": None,
+                        #     "staleRevalidate": None,
+                        #     "staleError": None,
+                        # }
                         response_for_sync: WebResponse = {
                             **stream_response,
                             "subtitles": subtitles,
@@ -246,7 +259,7 @@ class StreamExtractor:
                             f"Stream fetch for ID {id} ran out of tasks ({seek_state}/{len(tasks)}) with fewer results ({fetched}) than requested ({seek})."
                         )
 
-                    # subtitle_sync()
+                    subtitle_sync()
 
                 self.threadpool.run_in_background(lambda _, iterator=results_iter: drain_remaining(iterator, seek))
                 if not TUNNEL_URL: raise Exception("TUNNEL_URL is not set. Please set it in the config.")
@@ -270,7 +283,7 @@ class StreamExtractor:
         ]
 
         series_scrapers: List[Tuple[Callable[[str, str, str], Optional[List[WebResponse]]], str]] = [
-            (lambda _, s, e: [result] if (result := showbox_scraper.get_series(id.split(":")[0], s, e)) else None, 'showbox'),
+            # (lambda _, s, e: [result] if (result := showbox_scraper.get_series(id.split(":")[0], s, e)) else None, 'showbox'),
             (lambda tmdb_id, s, e: [result] if (result := atlantic_scraper.get_series(tmdb_id, s, e)) else None, 'atlantic'),
             (lambda tmdb_id, s, e: [result] if (result := sevenmovies_scraper.get_series(tmdb_id, s, e)) else None, 'sevenmovies'),
             (lambda tmdb_id, s, e: [result] if (result := movy_scraper.get_series(tmdb_id, s, e)) else None, 'movy'),
