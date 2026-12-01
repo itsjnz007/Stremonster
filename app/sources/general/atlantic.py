@@ -27,5 +27,5 @@ class Atlantic(Scraper):
 if __name__ == "__main__":
     scraper = Atlantic()
     
-    series_response = scraper.get_series("3308", "5", "1")
+    series_response = scraper.get_series("81358", "3", "7")
     print(f"Series response: {series_response}")
