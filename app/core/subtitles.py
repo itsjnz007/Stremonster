@@ -295,7 +295,7 @@ class Subtitles:
                 "-osrt",
                 "-of",
                 str(wav_path.with_suffix("")),
-                "-np",
+                "-pp",
             ]
             logger.debug(
                 f"Running whisper.cpp for audio sample at {sample.start_seconds}s "
@@ -306,13 +306,11 @@ class Subtitles:
                     command,
                     check=True,
                     timeout=300,
-                    capture_output=True,
-                    text=True,
                 )
             except subprocess.CalledProcessError as error:
-                details = (error.stderr or error.stdout or "").strip()
                 raise RuntimeError(
-                    f"whisper.cpp failed for sample at {sample.start_seconds}s: {details}"
+                    f"whisper.cpp failed for sample at {sample.start_seconds}s "
+                    f"(exit code {error.returncode}); see live CLI output"
                 ) from error
             except subprocess.TimeoutExpired as error:
                 raise RuntimeError(
