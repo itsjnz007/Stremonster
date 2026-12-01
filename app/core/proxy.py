@@ -503,7 +503,7 @@ class Proxy:
                 return "stream.mkv"
             elif ext in [".mp4", ".m4s", ".ts", ".m3u8"]:
                 return f"stream{ext}"
-            return "stream.ts"
+            return "proxy"
 
         # Regex to find URI="..." inside tags
         uri_pattern = re.compile(r'(URI=["\'])(.*?)(["\'])')

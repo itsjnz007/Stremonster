@@ -22,7 +22,7 @@ SUPPORTED_SUBTITLE_SUFFIXES: frozenset[str] = frozenset(
 )
 
 class Subtitles:
-    def __init__(self, keep_debug_files: bool = True) -> None:
+    def __init__(self, keep_debug_files: bool = False) -> None:
         self.cache_path = Path(CACHE_DIR) / "subtitles"
         self.debug_path = self.cache_path / "debug"
         self.keep_debug_files = keep_debug_files
@@ -110,9 +110,9 @@ class Subtitles:
         output_file.parent.mkdir(parents=True, exist_ok=True)
 
         assert TUNNEL_URL and LOCAL_URL
-        local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL) + f"&ignore_subtitles=1"
+        local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL) # + f"&ignore_subtitles=1"
         # start_seconds = 0 # 2 * 60
-        # max_duration_seconds = 15 * 60
+        max_duration_seconds = 15 * 60
 
         ffsubsync_executable = Path(sys.executable).with_name(
             "ffsubsync.exe" if sys.platform == "win32" else "ffsubsync"
@@ -175,13 +175,10 @@ class Subtitles:
                         "-o",
                         str(output_file),
                         "--multi-segment-sync",
-                        "--segment-count",
-                        "32",
-                        # "--max-duration-seconds",
-                        # f"{max_duration_seconds}",
+                        "--segment-count", "32",
+                        # "--gss", "--max-duration-seconds", f"{max_duration_seconds}",
                         "--skip-intro-outro",
-                        # "--parallel-workers",
-                        # "4"
+                        # "--parallel-workers", "4"
                     ]
 
                 try:
