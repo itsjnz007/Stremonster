@@ -539,9 +539,12 @@ class Proxy:
                     # This is to prevent issues with local mpv testing and subtitle/audio tags can break playback
                     if rewritten_line.startswith("#EXT-X-MEDIA:TYPE=SUBTITLES") and ignore_subtitle:
                         logger.warning("Detected local URL in subtitle tag. Discarding tag.")
+                        continue  # Skip adding this line to the rewritten list
                     if rewritten_line.startswith("#EXT-X-MEDIA:TYPE=AUDIO") and ignore_audio:
                         logger.warning("Detected local URL in audio tag. Discarding tag.")
-                    else: rewritten.append(rewritten_line)
+                        continue  # Skip adding this line to the rewritten list
+                    
+                    rewritten.append(rewritten_line)
                 else:
                     # Standard tag, no URI to proxy
                     rewritten.append(line)
