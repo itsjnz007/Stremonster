@@ -1,5 +1,6 @@
 from dotenv import load_dotenv
 import os
+from pathlib import Path
 
 load_dotenv()
 
@@ -8,6 +9,15 @@ TUNNEL_URL = os.getenv("TUNNEL_URL")
 LOCAL_URL = os.getenv("LOCAL_URL")
 
 CACHE_DIR = ".cache"
+WHISPER_CPP_DIR = Path(
+    os.getenv("WHISPER_CPP_DIR", str(Path(__file__).resolve().parents[1] / "whisper.cpp"))
+)
+WHISPER_CPP_BIN = Path(
+    os.getenv("WHISPER_CPP_BIN", str(WHISPER_CPP_DIR / "build/bin/whisper-cli"))
+)
+WHISPER_CPP_MODEL = Path(
+    os.getenv("WHISPER_CPP_MODEL", str(WHISPER_CPP_DIR / "models/ggml-tiny.en.bin"))
+)
 
 MANIFEST_WEB: dict[str, object] = {
     'id': 'org.jnz.stremonster.web',

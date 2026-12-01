@@ -9,5 +9,14 @@ dotenv
 filelock
 gunicorn
 pycurl
-ffsubsync
-openai-whisper
+#--> whisper.cpp installation on Linux
+# cd /mnt/sdcard
+# git clone https://github.com/ggml-org/whisper.cpp.git
+# cd whisper.cpp
+
+# cmake -B build -DGGML_METAL=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF
+# cmake --build build -j4
+
+# ./models/download-ggml-model.sh tiny.en
+# ./build/bin/whisper-cli -m ./models/ggml-tiny.en.bin -f /path/to/test.wav -l en -osrt
+# Set WHISPER_CPP_DIR=/mnt/sdcard/whisper.cpp, or override WHISPER_CPP_BIN and WHISPER_CPP_MODEL.

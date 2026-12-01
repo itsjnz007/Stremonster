@@ -14,11 +14,17 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Callable, cast
 
-import requests, whisper # type: ignore
+import requests
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from app.config import CACHE_DIR, TUNNEL_URL, LOCAL_URL
+from app.config import (
+    CACHE_DIR,
+    LOCAL_URL,
+    TUNNEL_URL,
+    WHISPER_CPP_BIN,
+    WHISPER_CPP_MODEL,
+)
 from app.core.logger import Logger
 from app.core.multithreading import MultiThreading
 from app.models.responses import Subtitle, WebResponse
@@ -28,7 +34,8 @@ import logging
 logger = Logger("subtitles", logging.DEBUG)
 WHISPER_SAMPLE_FRACTIONS: tuple[float, ...] = (0.2, 0.4, 0.6, 0.8)
 WHISPER_SAMPLE_DURATION_SECONDS = 45
-WHISPER_MODEL_SIZE = "tiny"
+WHISPER_CPP_THREADS = 1
+WHISPER_CPP_MAX_WORKERS = 2
 
 
 @dataclass(frozen=True)
@@ -224,12 +231,29 @@ class Subtitles:
         )
         return samples
 
+    def _get_whisper_cpp_paths(self) -> tuple[str, Path]:
+        whisper_cli = shutil.which(str(WHISPER_CPP_BIN))
+        if not whisper_cli:
+            raise FileNotFoundError(
+                f"whisper.cpp CLI not found: {WHISPER_CPP_BIN}. "
+                "Set WHISPER_CPP_BIN to the whisper-cli executable."
+            )
+        if not WHISPER_CPP_MODEL.is_file():
+            raise FileNotFoundError(
+                f"whisper.cpp model not found: {WHISPER_CPP_MODEL}. "
+                "Set WHISPER_CPP_MODEL to the ggml model file."
+            )
+        logger.debug(
+            f"Using whisper.cpp CLI {whisper_cli} with model {WHISPER_CPP_MODEL}"
+        )
+        return whisper_cli, WHISPER_CPP_MODEL
+
     def _transcribe_sample(
         self,
         media_url: str,
         sample: _AudioSample,
-        model: Any,
-        model_lock: threading.Lock,
+        whisper_cli: str,
+        model_path: Path,
         stop_event: threading.Event,
     ) -> list[_TimedText] | None:
         if stop_event.is_set():
@@ -243,7 +267,7 @@ class Subtitles:
         )
         os.close(fd)
         wav_path = Path(raw_wav_path)
-        words: list[_TimedText] = []
+        output_srt = wav_path.with_suffix(".srt")
         try:
             extracted = self._extract_audio_with_mpv(
                 media_url,
@@ -258,51 +282,89 @@ class Subtitles:
                 )
                 return None
 
-            with model_lock:
-                result: dict[str, Any] = model.transcribe(
-                    str(wav_path),
-                    language="en",
-                    word_timestamps=True,
-                    fp16=False,
+            command = [
+                whisper_cli,
+                "-m",
+                str(model_path),
+                "-f",
+                str(wav_path),
+                "-l",
+                "en",
+                "-t",
+                str(WHISPER_CPP_THREADS),
+                "-osrt",
+                "-of",
+                str(wav_path.with_suffix("")),
+                "-np",
+            ]
+            logger.debug(
+                f"Running whisper.cpp for audio sample at {sample.start_seconds}s "
+                f"with output {output_srt}"
+            )
+            try:
+                subprocess.run(
+                    command,
+                    check=True,
+                    timeout=300,
+                    capture_output=True,
+                    text=True,
                 )
-            for segment in result.get("segments", []):
-                for word in segment.get("words", []):
-                    text = word.get("word")
-                    if not isinstance(text, str) or not text.strip():
-                        continue
-                    words.append(
-                        _TimedText(
-                            text=text,
-                            start=sample.start_seconds + float(word.get("start", 0)),
-                            end=sample.start_seconds + float(word.get("end", 0)),
-                        )
-                    )
-            if words:
+            except subprocess.CalledProcessError as error:
+                details = (error.stderr or error.stdout or "").strip()
+                raise RuntimeError(
+                    f"whisper.cpp failed for sample at {sample.start_seconds}s: {details}"
+                ) from error
+            except subprocess.TimeoutExpired as error:
+                raise RuntimeError(
+                    f"whisper.cpp timed out for sample at {sample.start_seconds}s"
+                ) from error
+
+            if not output_srt.is_file():
                 logger.debug(
-                    f"Whisper sample at {sample.start_seconds}s produced {len(words)} "
-                    f"word timestamps: {' '.join(word.text for word in words)}"
+                    f"whisper.cpp produced no SRT output for sample at {sample.start_seconds}s"
+                )
+                return None
+
+            local_segments = self._parse_srt_cues(
+                output_srt.read_text(encoding="utf-8-sig")
+            )
+            segments = [
+                _TimedText(
+                    text=segment.text,
+                    start=sample.start_seconds + segment.start,
+                    end=sample.start_seconds + segment.end,
+                )
+                for segment in local_segments
+            ]
+            if segments:
+                logger.debug(
+                    f"whisper.cpp sample at {sample.start_seconds}s produced "
+                    f"{len(segments)} timed segments:\n"
+                    f"{' '.join(segment.text for segment in segments)}"
                 )
             else:
                 logger.debug(
-                    f"Whisper sample at {sample.start_seconds}s produced no word timestamps"
+                    f"whisper.cpp sample at {sample.start_seconds}s produced no timed segments"
                 )
-            return words or None
+            return segments or None
         finally:
+            output_srt.unlink(missing_ok=True)
             if not self.keep_debug_files:
                 wav_path.unlink(missing_ok=True)
 
     def _transcribe_media(self, media_url: str) -> list[list[_TimedText]]:
-
         samples = self._make_audio_samples(self._get_media_duration(media_url))
         if not samples:
             return []
 
+        whisper_cli, model_path = self._get_whisper_cpp_paths()
         logger.debug(
-            f"Loading Whisper model {WHISPER_MODEL_SIZE!r} for {len(samples)} audio samples"
+            f"Starting whisper.cpp transcription for {len(samples)} samples "
+            f"with up to {min(WHISPER_CPP_MAX_WORKERS, len(samples))} worker processes"
         )
-        model = whisper.load_model(WHISPER_MODEL_SIZE)
-        threadpool = MultiThreading(max_workers=min(4, len(samples)))
-        model_lock = threading.Lock()
+        threadpool = MultiThreading(
+            max_workers=min(WHISPER_CPP_MAX_WORKERS, len(samples))
+        )
         tasks: list[Callable[[threading.Event], list[_TimedText] | None]] = []
         for sample in samples:
             def transcribe(
@@ -312,8 +374,8 @@ class Subtitles:
                 return self._transcribe_sample(
                     media_url,
                     sample,
-                    model,
-                    model_lock,
+                    whisper_cli,
+                    model_path,
                     stop_event,
                 )
 
@@ -321,7 +383,7 @@ class Subtitles:
         try:
             transcripts = list(threadpool.get_all(tasks, delay_between=0.1))
             logger.debug(
-                f"Whisper returned usable word timestamps for "
+                f"whisper.cpp returned timed transcripts for "
                 f"{len(transcripts)}/{len(samples)} audio samples"
             )
             return transcripts
