@@ -404,7 +404,8 @@ class Proxy:
             headers_str,
             stream_type=stream_type,
             network_prefix=LOCAL_URL,
-            local_test=True,
+            ignore_subtitle=True,
+            ignore_audio=True,
         )
         stream['subtitles'] = [
             {
@@ -437,7 +438,8 @@ class Proxy:
         bitrate_kbs: Optional[int] = None,
         stream_type: str = "stream.ts",
         network_prefix: Optional[str] = TUNNEL_URL,
-        local_test: bool = False,
+        ignore_audio: bool = False,
+        ignore_subtitle: bool = False,
     ) -> str:
 
         if not network_prefix: raise Exception("Network prefix not set")
@@ -453,7 +455,8 @@ class Proxy:
         )
         if id: proxy_url += f"&id={quote(id, safe='')}"
         if bitrate_kbs: proxy_url = Proxy.add_bitrate(proxy_url, bitrate_kbs)
-        if local_test: proxy_url += "&_local_test=1"
+        if ignore_audio: proxy_url += f"&ignore_audio=1"
+        if ignore_subtitle: proxy_url += f"&ignore_subtitle=1"
         # if index: proxy_url +=  f"&index={quote(index, safe='')}"
         return proxy_url
 
@@ -467,7 +470,8 @@ class Proxy:
         index: Optional[str],
         bitrate_kbs: Optional[int],
         network_prefix: Optional[str] = TUNNEL_URL,
-        local_test: bool = False,
+        ignore_audio: bool = False,
+        ignore_subtitle: bool = False,
     ) -> str:
         text = content.decode("utf-8", errors="ignore")
         rewritten: list[str] = []
@@ -524,7 +528,8 @@ class Proxy:
                             id=id,
                             bitrate_kbs=bitrate_kbs,
                             network_prefix=network_prefix,
-                            local_test=local_test,
+                            ignore_audio=ignore_audio,
+                            ignore_subtitle=ignore_subtitle
                         ) + (f"&index={quote(index, safe='')}" if index else "")
                         return f"{match.group(1)}{proxied_url}{match.group(3)}"
 
@@ -532,13 +537,10 @@ class Proxy:
 
                     # Handle cases where the stream is tested using mpv with the function test_stream
                     # This is to prevent issues with local mpv testing and subtitle/audio tags can break playback
-                    if (
-                        (
-                            rewritten_line.startswith("#EXT-X-MEDIA:TYPE=SUBTITLES")
-                            or rewritten_line.startswith("#EXT-X-MEDIA:TYPE=AUDIO")
-                        ) and local_test
-                    ):
-                        logger.warning("Detected local URL in subtitle/audio tag. Discarding tag.")
+                    if rewritten_line.startswith("#EXT-X-MEDIA:TYPE=SUBTITLES") and ignore_subtitle:
+                        logger.warning("Detected local URL in subtitle tag. Discarding tag.")
+                    if rewritten_line.startswith("#EXT-X-MEDIA:TYPE=AUDIO") and ignore_audio:
+                        logger.warning("Detected local URL in audio tag. Discarding tag.")
                     else: rewritten.append(rewritten_line)
                 else:
                     # Standard tag, no URI to proxy
@@ -555,7 +557,8 @@ class Proxy:
                         id=id,
                         bitrate_kbs=bitrate_kbs,
                         network_prefix=network_prefix,
-                        local_test=local_test,
+                        ignore_subtitle=ignore_subtitle,
+                        ignore_audio=ignore_audio
                     )
                     + (f"&index={quote(index, safe='')}" if index else "")
                 )
@@ -649,7 +652,8 @@ class Proxy:
         # Proxy arguments
         media_url = request.args.get("url")
         if not media_url: raise Exception("No media_url found")
-        local_test = request.args.get("_local_test") == "1"
+        ignore_audio = request.args.get("ignore_audio") == "1"
+        ignore_subtitle = request.args.get("ignore_subtitle") == "1"
         id = request.args.get("id")
         index = request.args.get("index")
         try:
@@ -770,7 +774,8 @@ class Proxy:
                 index=index,
                 bitrate_kbs=bitrate_kbs,
                 network_prefix=LOCAL_URL if request.url.startswith(LOCAL_URL) else TUNNEL_URL,
-                local_test=local_test,
+                ignore_audio=ignore_audio,
+                ignore_subtitle=ignore_subtitle,
             )
             resp = Response(
                 updated_content,

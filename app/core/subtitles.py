@@ -110,7 +110,7 @@ class Subtitles:
         output_file.parent.mkdir(parents=True, exist_ok=True)
 
         assert TUNNEL_URL and LOCAL_URL
-        local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL)
+        local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL) + f"&ignore_subtitles=1"
         # start_seconds = 0 # 2 * 60
         # max_duration_seconds = 15 * 60
 
@@ -160,7 +160,7 @@ class Subtitles:
                         str(output_file),
                         "--multi-segment-sync",
                         "--segment-count",
-                        "16",
+                        "32",
                         # "--max-duration-seconds",
                         # f"{max_duration_seconds}",
                         "--skip-intro-outro",
@@ -176,10 +176,12 @@ class Subtitles:
                         str(output_file),
                         "--multi-segment-sync",
                         "--segment-count",
-                        "16",
+                        "32",
                         # "--max-duration-seconds",
                         # f"{max_duration_seconds}",
                         "--skip-intro-outro",
+                        # "--parallel-workers",
+                        # "4"
                     ]
 
                 try:
@@ -261,7 +263,7 @@ class Subtitles:
 
 if __name__ == "__main__":
     hsl_url = """http://localhost:8000/stream.m3u8?url=https%3A%2F%2Flightspeed.st%2Fhls%2F0d80684f-f1d5-486e-865c-cbb3c270d61d%2F1%2Fmaster.m3u8&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fcinejoy.pk%2F%22%2C%20%22origin%22%3A%20%22https%3A%2F%2Fcinejoy.pk%22%7D"""
-    sub_url = "http://localhost:8000/web/subtitles/tt7472896_3_7/eng_8726762_569d.srt"
+    sub_url = "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1957293089"
 
     Subtitles(keep_debug_files=True).sync_subtitles(
         imdb_id="",
