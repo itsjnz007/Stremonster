@@ -215,27 +215,31 @@ class StreamExtractor:
                     self.logger.info(f"Setting web cache for ID {id} with seek_state {seek_state}")
                     self.web_cache.set(id, first_result, seek_state=seek_state)
 
-                def drain_remaining(iterator: Iterator[Optional[List[WebResponse]]], seek: int) -> None:
-                    response_counter = 0
-                    for _, response in enumerate(iterator, start=1):
-                        if response:
-                            response_counter += 1
-                            response = append_id_to_streams(response)
-                            
+                def _cache_responses(iter_obj: Iterator[Optional[List[WebResponse]]], fetched_count: int) -> int:
+                    for resp in iter_obj:
+                        if resp:
+                            fetched_count += 1
+                            resp = append_id_to_streams(resp)
                             if external_subtitles:
-                                # Replaces subtitles
-                                for result in response:
+                                for result in resp:
                                     result['subtitles'] = external_subtitles
-                            self.web_cache.extend(id, response, seek_state=seek_state)
+                            self.web_cache.extend(id, resp, seek_state=seek_state)
+                    return fetched_count
 
-                    if response_counter + 1 < seek:
-                        self.logger.warning(f"Stream fetch for ID {id} completed with fewer results ({response_counter + 1}) than requested ({seek}).")
-                        process_results(
-                            tasks=tasks,
-                            seek=seek - (response_counter + 1),
-                            extend=True,
+                def drain_remaining(iterator: Iterator[Optional[List[WebResponse]]], seek: int) -> None:
+                    nonlocal seek_state
+                    fetched = _cache_responses(iterator, 1)  # +1 for first_result
+
+                    while fetched < seek and seek_state < len(tasks):
+                        needed = min(seek - fetched, len(tasks) - seek_state)
+                        self.logger.warning(
+                            f"Stream fetch for ID {id} completed with fewer results ({fetched}) than requested ({seek}). Fetching {needed} more."
                         )
-                    else: subtitle_sync()
+                        extra_iter = self.threadpool.get_all(tasks[seek_state:seek_state + needed])
+                        seek_state += needed
+                        fetched = _cache_responses(extra_iter, fetched)
+
+                    subtitle_sync()
 
                 self.threadpool.run_in_background(lambda _, iterator=results_iter: drain_remaining(iterator, seek))
                 if not TUNNEL_URL: raise Exception("TUNNEL_URL is not set. Please set it in the config.")
@@ -243,7 +247,6 @@ class StreamExtractor:
                 else: return self.build_web_response(id, type, first_result, 0, unified=True)
             
             elif len(tasks)>seek_state: return process_results(tasks=tasks, seek=seek, extend=extend)
-            subtitle_sync()
             self.logger.error(f"Stream seek exceeded available tasks. Ignoring stream fetch for id '{id}'.")
 
         movie_scrapers: List[Tuple[Callable[[str], Optional[List[WebResponse]]], str]] = [
