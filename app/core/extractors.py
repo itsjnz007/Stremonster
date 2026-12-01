@@ -242,8 +242,8 @@ class StreamExtractor:
                 if not user_agent: return self.build_web_response(id, type, first_result, 0, unified=True)
                 else: return self.build_web_response(id, type, first_result, 0, unified=True)
             
-            elif len(tasks)>seek_state:
-                return process_results(tasks=tasks, seek=seek, extend=extend)
+            elif len(tasks)>seek_state: return process_results(tasks=tasks, seek=seek, extend=extend)
+            subtitle_sync()
             self.logger.error(f"Stream seek exceeded available tasks. Ignoring stream fetch for id '{id}'.")
 
         movie_scrapers: List[Tuple[Callable[[str], Optional[List[WebResponse]]], str]] = [
