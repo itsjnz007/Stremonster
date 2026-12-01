@@ -235,8 +235,7 @@ class StreamExtractor:
                             seek=seek - (response_counter + 1),
                             extend=True,
                         )
-
-                    subtitle_sync()
+                    else: subtitle_sync()
 
                 self.threadpool.run_in_background(lambda _, iterator=results_iter: drain_remaining(iterator, seek))
                 if not TUNNEL_URL: raise Exception("TUNNEL_URL is not set. Please set it in the config.")

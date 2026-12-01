@@ -22,7 +22,7 @@ SUPPORTED_SUBTITLE_SUFFIXES: frozenset[str] = frozenset(
 )
 
 class Subtitles:
-    def __init__(self, keep_debug_files: bool = False) -> None:
+    def __init__(self, keep_debug_files: bool = True) -> None:
         self.cache_path = Path(CACHE_DIR) / "subtitles"
         self.debug_path = self.cache_path / "debug"
         self.keep_debug_files = keep_debug_files
@@ -112,7 +112,7 @@ class Subtitles:
         assert TUNNEL_URL and LOCAL_URL
         local_url = m3u8_url.replace(TUNNEL_URL, LOCAL_URL)
         # start_seconds = 0 # 2 * 60
-        max_duration_seconds = 15 * 60
+        # max_duration_seconds = 15 * 60
 
         ffsubsync_executable = Path(sys.executable).with_name(
             "ffsubsync.exe" if sys.platform == "win32" else "ffsubsync"
@@ -158,8 +158,11 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        "--max-duration-seconds",
-                        f"{max_duration_seconds}",
+                        "--multi-segment-sync",
+                        "--segment-count",
+                        "16",
+                        # "--max-duration-seconds",
+                        # f"{max_duration_seconds}",
                         "--skip-intro-outro",
                     ]
                 else:
@@ -171,8 +174,11 @@ class Subtitles:
                         tmp_sub.name,
                         "-o",
                         str(output_file),
-                        "--max-duration-seconds",
-                        f"{max_duration_seconds}",
+                        "--multi-segment-sync",
+                        "--segment-count",
+                        "16",
+                        # "--max-duration-seconds",
+                        # f"{max_duration_seconds}",
                         "--skip-intro-outro",
                     ]
 
@@ -254,8 +260,8 @@ class Subtitles:
     
 
 if __name__ == "__main__":
-    hsl_url = """https://something.dpdns.org/stream.m3u8?url=https%3A%2F%2Fcdn.milkyway.cymru%2Fproxy%3Fu%3DoyU3f0hFDw_GS1KxmOvf_PU5VDI78fNHPYX9lvkepUJNeCb88SEto9G3WXJi02vP8zDGvlGKHfLg-oL0HfHXiWFNWozxCr1TGrSqGYZ70FLNS78bMb5r12OahQg1O-7SW6E087DVKH_RYToM83loaO4N6i1rf7eDw7DXeAyvVr4&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%2F%22%2C%20%22origin%22%3A%20%22https%3A%2F%2Fembed.vidrift.net%22%7D&bitrate_kbs=375"""
-    sub_url = "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1956559157"
+    hsl_url = """http://localhost:8000/stream.m3u8?url=https%3A%2F%2Flightspeed.st%2Fhls%2F0d80684f-f1d5-486e-865c-cbb3c270d61d%2F1%2Fmaster.m3u8&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fcinejoy.pk%2F%22%2C%20%22origin%22%3A%20%22https%3A%2F%2Fcinejoy.pk%22%7D"""
+    sub_url = "http://localhost:8000/web/subtitles/tt7472896_3_7/eng_8726762_569d.srt"
 
     Subtitles(keep_debug_files=True).sync_subtitles(
         imdb_id="",
