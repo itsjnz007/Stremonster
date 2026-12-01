@@ -9,6 +9,9 @@ dotenv
 filelock
 gunicorn
 pycurl
+ffsubsync
+
+
 #--> whisper.cpp installation on Linux
 # cd /mnt/sdcard
 # git clone https://github.com/ggml-org/whisper.cpp.git

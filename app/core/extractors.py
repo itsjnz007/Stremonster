@@ -145,7 +145,7 @@ class StreamExtractor:
                 return
 
             try:
-                external_subtitles = open_subtitles.get_subtitles(id, type=type, lang="eng") #[:1]
+                external_subtitles = open_subtitles.get_subtitles(id, type=type, lang="eng")[:1]
                 # TODO: If there are multiple streams, we do not want to sync subs for all of the again.
             except (RequestException, ValueError) as error:
                 self.logger.warning(
