@@ -217,8 +217,8 @@ class Subtitles:
             str(subtitle_path),
             "-o",
             str(output_path),
-            "--gss",
-            "--skip-intro-outro",
+            # "--gss",
+            # "--skip-intro-outro",
         ]
 
         try:
