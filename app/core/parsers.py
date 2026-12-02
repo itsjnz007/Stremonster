@@ -156,27 +156,35 @@ class Parsers:
 
     @staticmethod
     def extract_segment_name(stream_url: str) -> str:
-        # 1. Parse the main URL query string
         parsed_url = urlparse(stream_url)
         query_params = parse_qs(parsed_url.query)
-        
-        # 2. Extract the nested 'url' parameter if it exists
         target_url = query_params.get('url', [None])[0]
-        
+
         if not target_url:
-            # Fallback: if there's no 'url' parameter, inspect the path itself
             target_url = stream_url
 
-        # 3. Fully unquote/decode the nested URL (handles double-encoding too)
         decoded_url = unquote(target_url)
         if '%' in decoded_url:
             decoded_url = unquote(decoded_url)
-            
-        # 4. Parse the inner URL and get the filename from the path
-        inner_path = urlparse(decoded_url).path
-        filename = os.path.basename(inner_path)
-        
-        return filename
+
+        inner_url = urlparse(decoded_url)
+        filename = os.path.basename(inner_url.path.rstrip('/'))
+        if filename:
+            return filename
+
+        inner_query = parse_qs(inner_url.query)
+        for key in ('payload', 'segment', 'token', 'sig', 'signature', 'id'):
+            value = inner_query.get(key, [None])[0]
+            if value:
+                return f"{key}:{value[-8:]}"
+
+        for key, values in inner_query.items():
+            value = values[0]
+            if key.casefold() not in {'headers', 'header', 'referer', 'origin'} and value:
+                return f"{key}:{value[-8:]}"
+
+        fallback = decoded_url.rstrip('/')
+        return fallback[-8:]
     
 
 if __name__ == "__main__":
