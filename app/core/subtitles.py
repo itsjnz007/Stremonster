@@ -64,7 +64,7 @@ def prepend_silence_to_wav(audio_path: Path, duration_seconds: int) -> None:
 
 
 class Subtitles:
-    def __init__(self, keep_debug_files: bool = True) -> None:
+    def __init__(self, keep_debug_files: bool = False) -> None:
         self.cache_path = Path(CACHE_DIR) / "subtitles"
         self.debug_path = self.cache_path / "debug"
         self.keep_debug_files = keep_debug_files
