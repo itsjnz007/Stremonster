@@ -217,6 +217,7 @@ class Subtitles:
             str(subtitle_path),
             "-o",
             str(output_path),
+            "--skip-sync-on-low-quality",
             # "--gss",
             # "--skip-intro-outro",
         ]
@@ -241,6 +242,13 @@ class Subtitles:
             return None
 
         output = f"{result.stdout}\n{result.stderr}"
+        if "low-quality alignment (" in output.lower():
+            logger.warning(
+                f"Rejected low-quality sync for {subtitle_path.name}; "
+                "keeping this subtitle unsynced"
+            )
+            return None
+
         scores = re.findall(
             r"\bscore:\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))",
             output,
