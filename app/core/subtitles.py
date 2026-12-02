@@ -152,12 +152,58 @@ class Subtitles:
                     time.sleep(2)
         return False
 
-    def _sync(
+    def _serialize_speech(
         self,
         wav_path: Path,
+        max_duration_seconds: int,
+    ) -> Path | None:
+        ffsubsync_executable = Path(sys.executable).with_name(
+            "ffsubsync.exe" if sys.platform == "win32" else "ffsubsync"
+        )
+        speech_path = wav_path.with_suffix(".npz")
+        speech_path.unlink(missing_ok=True)
+        serialize_args = [
+            str(ffsubsync_executable),
+            str(wav_path),
+            "--serialize-speech",
+            "--max-duration-seconds",
+            str(max_duration_seconds),
+        ]
+
+        try:
+            subprocess.run(
+                serialize_args,
+                check=True,
+                timeout=180,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired:
+            logger.error(f"Speech extraction exceeded the 180-second timeout for {wav_path.name}")
+            return None
+        except subprocess.CalledProcessError as error:
+            output = (error.stderr or error.stdout or "").strip()
+            logger.error(f"Speech extraction failed for {wav_path.name}: {output}")
+            return None
+        except OSError as error:
+            logger.error(f"Unable to run ffsubsync speech extraction: {error}")
+            return None
+
+        if not speech_path.is_file():
+            logger.error(
+                f"ffsubsync completed without creating serialized speech at {speech_path}"
+            )
+            return None
+
+        logger.info(f"Serialized speech once to {speech_path}")
+        return speech_path
+
+    def _sync(
+        self,
+        speech_path: Path,
         subtitle_path: Path,
         output_path: Path,
-        max_duration_seconds: int,
     ) -> float | None:
         start_time = time.time()
 
@@ -166,14 +212,12 @@ class Subtitles:
         )
         sync_args = [
             str(ffsubsync_executable),
-            str(wav_path),
+            str(speech_path),
             "-i",
             str(subtitle_path),
             "-o",
             str(output_path),
             "--gss",
-            "--max-duration-seconds",
-            str(max_duration_seconds),
             "--skip-intro-outro",
         ]
 
@@ -282,6 +326,13 @@ class Subtitles:
                 )
 
             ffsubsync_duration_seconds = max_duration_seconds + start_seconds
+            speech_path = self._serialize_speech(
+                wav_path,
+                ffsubsync_duration_seconds,
+            )
+            if speech_path is None:
+                return unsynced_results()
+
             best_candidate: tuple[float, Subtitle, Path] | None = None
             with tempfile.TemporaryDirectory(
                 prefix="subtitle_candidates_", dir=self.cache_path
@@ -331,10 +382,9 @@ class Subtitles:
 
                     output_path = candidate_dir / f"synced_{index}.srt"
                     score = self._sync(
-                        wav_path,
+                        speech_path,
                         subtitle_path,
                         output_path,
-                        ffsubsync_duration_seconds,
                     )
                     if score is None or not output_path.is_file():
                         continue
@@ -368,6 +418,7 @@ class Subtitles:
         finally:
             if not self.keep_debug_files:
                 wav_path.unlink(missing_ok=True)
+                wav_path.with_suffix(".npz").unlink(missing_ok=True)
     
 
 if __name__ == "__main__":
