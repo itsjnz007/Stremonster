@@ -218,7 +218,7 @@ class Subtitles:
             "-o",
             str(output_path),
             "--skip-sync-on-low-quality",
-            # "--gss",
+            "--gss",
             # "--skip-intro-outro",
         ]
 
