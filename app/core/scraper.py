@@ -35,7 +35,7 @@ class Scraper:
     _loop: Optional[asyncio.AbstractEventLoop] = None
     _loop_thread: Optional[threading.Thread] = None
     _loop_ready = threading.Event()
-    _browser_lock = threading.Lock()
+    _browser_lock: Optional[asyncio.Lock] = None
     
     def __init__(self, 
                  base_url: str,
@@ -72,6 +72,7 @@ class Scraper:
     def _start_loop(self):
         Scraper._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(Scraper._loop)
+        Scraper._browser_lock = asyncio.Lock()
         Scraper._loop_ready.set()
         Scraper._loop.run_forever()
 
@@ -90,8 +91,17 @@ class Scraper:
             raise RuntimeError("Playwright event loop failed to start")
 
     async def _start_browser_async(self):
+        if Scraper._playwright is not None:
+            try:
+                await Scraper._playwright.stop()
+            except Exception as error:
+                self.logger.warning(f"Unable to stop stale Playwright instance: {error}")
+            finally:
+                Scraper._playwright = None
+                Scraper._browser = None
+
         Scraper._playwright = await async_playwright().start()
-        Scraper._browser = await Scraper._playwright.chromium.launch(
+        browser = await Scraper._playwright.chromium.launch(
             headless=self.headless,
             args=[
                 "--disable-blink-features=AutomationControlled",
@@ -102,17 +112,41 @@ class Scraper:
             ],
             ignore_default_args=["--enable-automation"],
         )
+        Scraper._browser = browser
+        browser.on(
+            "disconnected",
+            lambda _: self._on_browser_disconnected(browser),
+        )
         self.logger.info("Browser instance successfully launched in background")
+
+    def _on_browser_disconnected(self, browser: Browser) -> None:
+        if Scraper._browser is browser:
+            Scraper._browser = None
+            self.logger.warning(
+                "Browser disconnected; it will be restarted on the next stream request."
+            )
 
     def _ensure_browser(self):
         self._ensure_loop()
         if Scraper._browser is not None and Scraper._browser.is_connected(): return
 
-        with Scraper._browser_lock:
+        assert Scraper._loop is not None and Scraper._loop.is_running()
+        future = asyncio.run_coroutine_threadsafe(
+            self._ensure_browser_async(),
+            Scraper._loop,
+        )
+        future.result(timeout=30)
+
+    async def _ensure_browser_async(self) -> None:
+        lock = Scraper._browser_lock
+        if lock is None:
+            raise RuntimeError("Playwright browser lock is not initialized")
+
+        async with lock:
+            if Scraper._browser is not None and Scraper._browser.is_connected():
+                return
             self.logger.warning("Browser is not found or is disconnected, creating now browser instance.")
-            assert Scraper._loop is not None and Scraper._loop.is_running()
-            future = asyncio.run_coroutine_threadsafe(self._start_browser_async(), Scraper._loop)
-            future.result(timeout=30)
+            await self._start_browser_async()
 
     async def _get_stream_async(self, url: str, stop_event: Optional[Event] = None,
                                 title: Optional[str] = None,
@@ -122,9 +156,11 @@ class Scraper:
         local_stop_event = Event()
 
         domain = urlparse(url).netloc
-        self._ensure_browser()
-        assert Scraper._browser is not None and Scraper._browser.is_connected()
-        context = await Scraper._browser.new_context(
+        await self._ensure_browser_async()
+        browser = Scraper._browser
+        if browser is None or not browser.is_connected():
+            raise RuntimeError("Browser disconnected before the scrape started")
+        context = await browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
             viewport={"width": 854, "height": 480},
             locale="en-US",
@@ -256,6 +292,11 @@ class Scraper:
                 )
 
         except Exception as e:
+            if (
+                not stream_url
+                and "Target page, context or browser has been closed" in str(e)
+            ):
+                raise
             self.logger.error(f" [_get_stream_async] Scraping error: {e}")
             if stream_url:
                 return WebResponse(
@@ -284,19 +325,26 @@ class Scraper:
                    name: Optional[str] = None) -> Optional[WebResponse]:
 
         self.logger.info(f"GET stream: {url}")
-        self._ensure_browser()
+        self._ensure_loop()
         assert Scraper._loop
 
-        future = asyncio.run_coroutine_threadsafe(self._get_stream_async(url, stop_event, title=title, name=name), Scraper._loop)
         try:
+            self._ensure_browser()
+            future = asyncio.run_coroutine_threadsafe(
+                self._get_stream_async(url, stop_event, title=title, name=name),
+                Scraper._loop,
+            )
             result = future.result(timeout=(self.timeout / 1000) + 15)
-            if result: 
+            if result:
                 result = Proxy.apply_proxy(result)
-                if result: 
+                if result:
                     return result
         except Exception as e:
+            browser = Scraper._browser
+            if browser is not None and not browser.is_connected():
+                self._on_browser_disconnected(browser)
             self.logger.error(f" [get_stream] Scraping error: {e}")
-            return None
+        return None
 
     def build_response(self, stream_url: Optional[str], subtitles: list[Subtitle] = [], 
                        headers: dict[str, str] | None = None, title: Optional[str] = None, 
