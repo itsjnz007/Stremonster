@@ -126,6 +126,13 @@ class Scraper:
                 "Browser disconnected; it will be restarted on the next stream request."
             )
 
+    def _invalidate_browser(self, browser: Browser) -> None:
+        if Scraper._browser is browser:
+            Scraper._browser = None
+            self.logger.warning(
+                "Playwright target closed; browser will be restarted on the next stream request."
+            )
+
     def _ensure_browser(self):
         self._ensure_loop()
         if Scraper._browser is not None and Scraper._browser.is_connected(): return
@@ -343,6 +350,11 @@ class Scraper:
             browser = Scraper._browser
             if browser is not None and not browser.is_connected():
                 self._on_browser_disconnected(browser)
+            elif (
+                browser is not None
+                and "Target page, context or browser has been closed" in str(e)
+            ):
+                self._invalidate_browser(browser)
             self.logger.error(f" [get_stream] Scraping error: {e}")
         return None
 
