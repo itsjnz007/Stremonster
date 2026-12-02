@@ -440,6 +440,7 @@ class Proxy:
         network_prefix: Optional[str] = TUNNEL_URL,
         ignore_audio: bool = False,
         ignore_subtitle: bool = False,
+        keep_one_audio: bool = False,
     ) -> str:
 
         if not network_prefix: raise Exception("Network prefix not set")
@@ -457,6 +458,7 @@ class Proxy:
         if bitrate_kbs: proxy_url = Proxy.add_bitrate(proxy_url, bitrate_kbs)
         if ignore_audio: proxy_url += f"&ignore_audio=1"
         if ignore_subtitle: proxy_url += f"&ignore_subtitle=1"
+        if keep_one_audio: proxy_url += f"&keep_one_audio=1"
         # if index: proxy_url +=  f"&index={quote(index, safe='')}"
         return proxy_url
 
@@ -472,6 +474,7 @@ class Proxy:
         network_prefix: Optional[str] = TUNNEL_URL,
         ignore_audio: bool = False,
         ignore_subtitle: bool = False,
+        keep_one_audio: bool = False,
     ) -> str:
         text = content.decode("utf-8", errors="ignore")
         rewritten: list[str] = []
@@ -482,6 +485,7 @@ class Proxy:
 
         is_master = "#EXT-X-STREAM-INF" in text
         is_fmp4 = "#EXT-X-MAP" in text
+        audio_tag_kept = False
 
         def resolve_url(url: str) -> str:
             """Converts relative URLs to absolute."""
@@ -516,9 +520,23 @@ class Proxy:
 
             # Handle tags that might contain URIs
             if line.startswith("#"):
+                is_audio_tag = line.startswith("#EXT-X-MEDIA:TYPE=AUDIO")
+                if is_audio_tag and keep_one_audio and not ignore_audio:
+                    if audio_tag_kept:
+                        logger.warning("Additional audio tag discarded; keeping only one.")
+                        continue
+                    audio_tag_kept = True
+
                 if "URI=" in line:
+                    if is_audio_tag and ignore_audio:
+                        logger.warning("Detected local URL in audio tag. Discarding tag.")
+                        continue
+
                     # Replace the URI inside the tag with the proxied version
-                    def replace_uri(match: re.Match[str]):
+                    def replace_uri(
+                        match: re.Match[str],
+                        audio_ignored: bool = ignore_audio,
+                    ) -> str:
                         full_url = resolve_url(match.group(2))
                         stream_type = get_stream_type(match.group(2))
                         proxied_url = Proxy.add_proxy(
@@ -528,8 +546,9 @@ class Proxy:
                             id=id,
                             bitrate_kbs=bitrate_kbs,
                             network_prefix=network_prefix,
-                            ignore_audio=ignore_audio,
-                            ignore_subtitle=ignore_subtitle
+                            ignore_audio=audio_ignored,
+                            ignore_subtitle=ignore_subtitle,
+                            keep_one_audio=keep_one_audio,
                         ) + (f"&index={quote(index, safe='')}" if index else "")
                         return f"{match.group(1)}{proxied_url}{match.group(3)}"
 
@@ -539,9 +558,6 @@ class Proxy:
                     # This is to prevent issues with local mpv testing and subtitle/audio tags can break playback
                     if rewritten_line.startswith("#EXT-X-MEDIA:TYPE=SUBTITLES") and ignore_subtitle:
                         logger.warning("Detected local URL in subtitle tag. Discarding tag.")
-                        continue  # Skip adding this line to the rewritten list
-                    if rewritten_line.startswith("#EXT-X-MEDIA:TYPE=AUDIO") and ignore_audio:
-                        logger.warning("Detected local URL in audio tag. Discarding tag.")
                         continue  # Skip adding this line to the rewritten list
                     
                     rewritten.append(rewritten_line)
@@ -561,7 +577,8 @@ class Proxy:
                         bitrate_kbs=bitrate_kbs,
                         network_prefix=network_prefix,
                         ignore_subtitle=ignore_subtitle,
-                        ignore_audio=ignore_audio
+                        ignore_audio=ignore_audio,
+                        keep_one_audio=keep_one_audio,
                     )
                     + (f"&index={quote(index, safe='')}" if index else "")
                 )
@@ -657,6 +674,7 @@ class Proxy:
         if not media_url: raise Exception("No media_url found")
         ignore_audio = request.args.get("ignore_audio") == "1"
         ignore_subtitle = request.args.get("ignore_subtitle") == "1"
+        keep_one_audio = request.args.get("keep_one_audio") == "1"
         id = request.args.get("id")
         index = request.args.get("index")
         try:
@@ -779,6 +797,7 @@ class Proxy:
                 network_prefix=LOCAL_URL if request.url.startswith(LOCAL_URL) else TUNNEL_URL,
                 ignore_audio=ignore_audio,
                 ignore_subtitle=ignore_subtitle,
+                keep_one_audio=keep_one_audio,
             )
             resp = Response(
                 updated_content,

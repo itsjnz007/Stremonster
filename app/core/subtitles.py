@@ -307,7 +307,7 @@ class Subtitles:
             wav_path = Path(raw_wav)
 
         assert TUNNEL_URL and LOCAL_URL
-        local_url = stream_url.replace(TUNNEL_URL, LOCAL_URL) + "&ignore_subtitles=1"
+        local_url = stream_url.replace(TUNNEL_URL, LOCAL_URL) + "&ignore_subtitles=1&keep_one_audio=1"
         try:
             extracted = self._extract_audio_with_mpv(
                 media_url=local_url,
