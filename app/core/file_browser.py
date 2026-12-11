@@ -91,6 +91,7 @@ class FileBrowserEntry(TypedDict):
 class FileBrowserRoot(TypedDict):
     name: str
     path: str
+    has_contents: bool
 
 
 class FileBrowserUploadSession(TypedDict):
@@ -131,7 +132,14 @@ def _list_file_browser_roots() -> list[FileBrowserRoot]:
             or _get_root_passcode_hash(directory.name) is None
         ):
             continue
-        roots.append({"name": directory.name, "path": directory.name})
+        roots.append({
+            "name": directory.name,
+            "path": directory.name,
+            "has_contents": any(
+                entry.name != FILE_BROWSER_PASSCODE_HASH_FILENAME
+                for entry in directory.iterdir()
+            ),
+        })
     roots.sort(key=lambda root: root["name"].casefold())
     return roots
 
@@ -326,21 +334,9 @@ def _rename_file_browser_root(old_name: str, new_name: str) -> bool:
 
 def _delete_file_browser_root(name: str) -> bool:
     directory = FILE_BROWSER_ROOT / name
-    passcode_hash = _get_root_passcode_hash(name)
-    hash_file = directory / FILE_BROWSER_PASSCODE_HASH_FILENAME
-    if passcode_hash is None:
+    if _get_root_passcode_hash(name) is None:
         return False
-    if any(entry.name != FILE_BROWSER_PASSCODE_HASH_FILENAME for entry in directory.iterdir()):
-        return False
-    hash_file.unlink()
-    try:
-        directory.rmdir()
-    except OSError as exception:
-        if directory.is_dir() and not hash_file.exists():
-            _store_root_passcode_hash(directory, passcode_hash)
-        if exception.errno in (errno.ENOTEMPTY, errno.EEXIST):
-            return False
-        raise
+    shutil.rmtree(directory)
     return True
 
 
@@ -999,7 +995,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                     else:
                         return flask_redirect(url_for(".browse_files", relative_path=""))
                 elif not _delete_file_browser_root(root_name):
-                    error = "Only empty root folders can be deleted."
+                    error = "The root folder could not be deleted."
                     status = 409
                 else:
                     return flask_redirect(url_for(".browse_files", relative_path=""))

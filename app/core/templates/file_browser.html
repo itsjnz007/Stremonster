@@ -1135,7 +1135,7 @@
                                         </a>
                                         <div class="root-list-actions">
                                             <button class="root-action-button root-rename-button" type="button" data-root-name="{{ root_directory.name }}">Rename</button>
-                                            <button class="root-action-button danger root-delete-button" type="button" data-root-name="{{ root_directory.name }}">Delete</button>
+                                            <button class="root-action-button danger root-delete-button" type="button" data-root-name="{{ root_directory.name }}" data-has-contents="{{ 'true' if root_directory.has_contents else 'false' }}">Delete</button>
                                         </div>
                                     </li>
                                 {% endfor %}
@@ -1609,14 +1609,16 @@
             const submitRootAction = document.getElementById("submit-root-action");
             const cancelRootAction = document.getElementById("cancel-root-action");
 
-            function showRootAction(action, rootName) {
+            function showRootAction(action, rootName, hasContents = false) {
                 const isRename = action === "rename_root";
                 rootActionName.value = rootName;
                 rootActionType.value = action;
                 rootActionTitle.textContent = isRename ? "Rename root folder" : "Delete root folder";
                 rootActionDescription.textContent = isRename
                     ? "Files and subfolders will stay in this folder."
-                    : "Only empty root folders can be deleted.";
+                    : hasContents
+                        ? "Warning: this permanently deletes the root folder and all files and subfolders inside it."
+                        : "This permanently deletes the empty root folder.";
                 rootRenameField.hidden = !isRename;
                 rootNewName.required = isRename;
                 rootNewName.value = isRename ? rootName : "";
@@ -1633,7 +1635,11 @@
                 button.addEventListener("click", () => showRootAction("rename_root", button.dataset.rootName));
             });
             document.querySelectorAll(".root-delete-button").forEach((button) => {
-                button.addEventListener("click", () => showRootAction("delete_root", button.dataset.rootName));
+                button.addEventListener("click", () => showRootAction(
+                    "delete_root",
+                    button.dataset.rootName,
+                    button.dataset.hasContents === "true",
+                ));
             });
             cancelRootAction.addEventListener("click", () => rootActionDialog.close());
         </script>
