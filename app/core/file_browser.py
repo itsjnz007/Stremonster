@@ -711,19 +711,19 @@ def file_browser_manifest() -> Response:
         "theme_color": "#1a73e8",
         "icons": [
             {
-                "src": url_for(".file_browser_icon", size=192, v=3),
+                "src": url_for(".file_browser_icon", size=192, v=5),
                 "sizes": "192x192",
                 "type": "image/png",
                 "purpose": "any",
             },
             {
-                "src": url_for(".file_browser_icon", size=512, v=3),
+                "src": url_for(".file_browser_icon", size=512, v=5),
                 "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "any",
             },
             {
-                "src": url_for(".file_browser_maskable_icon", v=4),
+                "src": url_for(".file_browser_maskable_icon", v=5),
                 "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "maskable",
