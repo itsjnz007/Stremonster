@@ -1234,7 +1234,7 @@
                     </a>
                 {% endfor %}
             </nav>
-            {% if view_mode == "browser" %}
+            {% if view_mode == "browser" and root_is_protected %}
                 <p class="sidebar-note">To lock this root folder, open + and choose Lock folder.</p>
             {% endif %}
         </aside>
@@ -1724,15 +1724,17 @@
                         </svg>
                         New folder
                     </button>
-                    <form class="floating-menu-form" method="post">
-                        <input type="hidden" name="action" value="lock_root">
-                        <button class="floating-menu-item" type="submit">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                <path d="M7 10V7a5 5 0 0 1 10 0v3m-11 0h12v10H6V10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-                            </svg>
-                            Lock folder
-                        </button>
-                    </form>
+                    {% if root_is_protected %}
+                        <form class="floating-menu-form" method="post">
+                            <input type="hidden" name="action" value="lock_root">
+                            <button class="floating-menu-item" type="submit">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <path d="M7 10V7a5 5 0 0 1 10 0v3m-11 0h12v10H6V10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                                Lock folder
+                            </button>
+                        </form>
+                    {% endif %}
                 {% endif %}
             </div>
             <button id="floating-plus" class="floating-plus" type="button" aria-label="Open actions" aria-expanded="false" aria-controls="floating-menu" title="Add">
