@@ -845,8 +845,8 @@
             .file-table th:first-child, .file-table td:first-child { padding-left: 14px; }
             .hide-small { display: none; }
             .floating-actions {
-                right: 16px;
-                bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+                right: var(--mobile-actions-right, 16px);
+                bottom: calc(var(--mobile-nav-bottom, 0px) + 82px + env(safe-area-inset-bottom, 0px));
             }
             .floating-plus { width: 56px; height: 56px; }
         }
@@ -2001,14 +2001,17 @@
                         rootStyle.removeProperty("--mobile-nav-left");
                         rootStyle.removeProperty("--mobile-nav-width");
                         rootStyle.removeProperty("--mobile-nav-bottom");
+                        rootStyle.removeProperty("--mobile-actions-right");
                         return;
                     }
 
                     const viewportBottom = visualViewport.offsetTop + visualViewport.height;
+                    const viewportRight = visualViewport.offsetLeft + visualViewport.width;
                     const bottomOffset = Math.max(
                         0,
                         window.innerHeight - viewportBottom,
                     );
+                    const rightOffset = Math.max(0, window.innerWidth - viewportRight) + 16;
                     rootStyle.setProperty(
                         "--mobile-nav-left",
                         `${visualViewport.offsetLeft}px`,
@@ -2020,6 +2023,10 @@
                     rootStyle.setProperty(
                         "--mobile-nav-bottom",
                         `${bottomOffset}px`,
+                    );
+                    rootStyle.setProperty(
+                        "--mobile-actions-right",
+                        `${rightOffset}px`,
                     );
                 };
                 const scheduleMobileNavigationSync = () => {
