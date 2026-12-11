@@ -3,21 +3,15 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#f8fafd">
-    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#17191c">
+    <meta name="color-scheme" content="dark">
     <meta name="application-name" content="Stremonster Files">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Stremonster Files">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="mobile-web-app-capable" content="yes">
-    {% set light_manifest_href = url_for('file_browser.file_browser_manifest_v9_light') %}
-    {% set dark_manifest_href = url_for('file_browser.file_browser_manifest_v9_dark') %}
-    <link
-        rel="manifest"
-        href="{{ dark_manifest_href if request.cookies.get('stremonster-file-browser-theme') == 'dark' else light_manifest_href }}"
-        data-light-href="{{ light_manifest_href }}"
-        data-dark-href="{{ dark_manifest_href }}"
-    >
+    <meta name="msapplication-TileColor" content="#17191c">
+    <link rel="manifest" href="{{ url_for('file_browser.file_browser_manifest_v10') }}">
     <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('file_browser.file_browser_icon_v7', size=192) }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('file_browser.file_browser_icon_v7', size=180) }}">
     <script>
@@ -36,14 +30,6 @@
             document.querySelector('meta[name="color-scheme"]').content = theme;
             document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content =
                 theme === "dark" ? "black-translucent" : "default";
-
-            const secureCookie = location.protocol === "https:" ? "; Secure" : "";
-            document.cookie =
-                `${themeKey}=${theme}; Max-Age=31536000; Path=/; SameSite=Lax${secureCookie}`;
-            const manifestLink = document.querySelector('link[rel="manifest"]');
-            manifestLink.href = theme === "dark"
-                ? manifestLink.dataset.darkHref
-                : manifestLink.dataset.lightHref;
         })();
     </script>
     <title>{% if view_mode == "landing" %}Home{% elif view_mode == "unlock" %}{{ current_root }}{% else %}{{ current_path.split('/')[-1] if current_path else "Home" }}{% endif %} · Stremonster</title>
@@ -1452,7 +1438,12 @@
             const floatingPlus = document.getElementById("floating-plus");
             const activeSidebarLink = document.querySelector(".sidebar nav .nav-link.active");
             if (activeSidebarLink && window.matchMedia("(max-width: 720px)").matches) {
-                activeSidebarLink.scrollIntoView({ block: "nearest", inline: "center" });
+                const sidebarNav = activeSidebarLink.closest(".sidebar nav");
+                const linkBounds = activeSidebarLink.getBoundingClientRect();
+                const navBounds = sidebarNav.getBoundingClientRect();
+                sidebarNav.scrollLeft +=
+                    linkBounds.left + linkBounds.width / 2 -
+                    (navBounds.left + navBounds.width / 2);
             }
 
             function setFloatingMenuOpen(isOpen) {
@@ -1976,13 +1967,6 @@
                 document.querySelector('meta[name="color-scheme"]').content = selectedTheme;
                 document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content =
                     selectedTheme === "dark" ? "black-translucent" : "default";
-
-                const manifestLink = document.querySelector('link[rel="manifest"]');
-                if (manifestLink) {
-                    manifestLink.href = selectedTheme === "dark"
-                        ? manifestLink.dataset.darkHref
-                        : manifestLink.dataset.lightHref;
-                }
             }
 
             if (themeToggle) {
@@ -1992,9 +1976,6 @@
                     applyTheme(selectedTheme);
                     try {
                         window.localStorage.setItem(themeStorageKey, selectedTheme);
-                        const secureCookie = location.protocol === "https:" ? "; Secure" : "";
-                        document.cookie =
-                            `${themeStorageKey}=${selectedTheme}; Max-Age=31536000; Path=/; SameSite=Lax${secureCookie}`;
                         themeStorageError.hidden = true;
                     } catch (error) {
                         console.error("Could not save the file browser theme.", error);
