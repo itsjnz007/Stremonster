@@ -700,6 +700,10 @@ def cancel_file_browser_upload(upload_id: str) -> Response:
     "/file-browser-v6.webmanifest",
     endpoint="file_browser_manifest_v6",
 )
+@file_browser_blueprint.route(
+    "/file-browser-v7.webmanifest",
+    endpoint="file_browser_manifest_v7",
+)
 def file_browser_manifest() -> Response:
     start_url = url_for(".browse_files", relative_path="")
     response = jsonify({
@@ -715,19 +719,19 @@ def file_browser_manifest() -> Response:
         "theme_color": "#1a73e8",
         "icons": [
             {
-                "src": url_for(".file_browser_icon_v6", size=192),
+                "src": url_for(".file_browser_icon_v7", size=192),
                 "sizes": "192x192",
                 "type": "image/png",
                 "purpose": "any",
             },
             {
-                "src": url_for(".file_browser_icon_v6", size=512),
+                "src": url_for(".file_browser_icon_v7", size=512),
                 "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "any",
             },
             {
-                "src": url_for(".file_browser_maskable_icon_v6"),
+                "src": url_for(".file_browser_maskable_icon_v7"),
                 "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "maskable",
@@ -743,6 +747,10 @@ def file_browser_manifest() -> Response:
 @file_browser_blueprint.route(
     "/file-browser-icon/v6/<int:size>.png",
     endpoint="file_browser_icon_v6",
+)
+@file_browser_blueprint.route(
+    "/file-browser-icon/v7/<int:size>.png",
+    endpoint="file_browser_icon_v7",
 )
 def file_browser_icon(size: int) -> WerkzeugResponse:
     icon_filename = {
@@ -765,6 +773,10 @@ def file_browser_icon(size: int) -> WerkzeugResponse:
 @file_browser_blueprint.route(
     "/file-browser-icon/v6/512-maskable.png",
     endpoint="file_browser_maskable_icon_v6",
+)
+@file_browser_blueprint.route(
+    "/file-browser-icon/v7/512-maskable.png",
+    endpoint="file_browser_maskable_icon_v7",
 )
 def file_browser_maskable_icon() -> WerkzeugResponse:
     response = send_from_directory(
