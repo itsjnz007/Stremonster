@@ -1,6 +1,7 @@
 import errno
 import hmac
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -55,6 +56,25 @@ def register_file_browser(app: Flask) -> None:
 
 FILE_BROWSER_PASSCODE_HASH_FILENAME = ".file-browser-passcode"
 FILE_BROWSER_UPLOAD_STAGING_DIRECTORY = ".file-browser-upload-staging"
+_BROWSER_PREVIEW_MIME_TYPES = {
+    "application/pdf",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/wav",
+    "audio/webm",
+    "image/avif",
+    "image/bmp",
+    "image/gif",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "text/csv",
+    "text/markdown",
+    "text/plain",
+    "video/mp4",
+    "video/ogg",
+    "video/webm",
+}
 _LEGACY_FILE_BROWSER_DB_PATH = Path(CACHE_DIR).resolve() / "file_browser.sqlite3"
 _FILE_BROWSER_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
 _FILE_BROWSER_UPLOAD_SESSION_TTL = 24 * 60 * 60
@@ -885,15 +905,36 @@ def file_browser_download_manifest() -> Response:
 def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str, int]:
     root, target = _resolve_file_browser_path(relative_path)
     if target.is_file():
-        if FILE_BROWSER_PASSCODE_HASH_FILENAME in target.relative_to(root).parts:
+        relative_target = target.relative_to(root)
+        if FILE_BROWSER_PASSCODE_HASH_FILENAME in relative_target.parts:
             abort(404)
         if request.method != "GET":
             abort(405)
-        return send_from_directory(
-            str(root),
-            target.relative_to(root).as_posix(),
-            as_attachment=True,
+        root_name = relative_target.parts[0]
+        root_passcode_hash = _get_root_passcode_hash(root_name)
+        if root_passcode_hash is None:
+            abort(404)
+        if (
+            not _is_root_unprotected(root_passcode_hash)
+            and not _is_root_authorized(root_name)
+        ):
+            abort(403)
+
+        preview_mimetype = (
+            mimetypes.guess_type(target.name)[0]
+            if request.args.get("preview") == "1"
+            else None
         )
+        inline_preview = preview_mimetype in _BROWSER_PREVIEW_MIME_TYPES
+        response = send_from_directory(
+            str(root),
+            relative_target.as_posix(),
+            mimetype=preview_mimetype if inline_preview else None,
+            as_attachment=not inline_preview,
+        )
+        if inline_preview:
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
     if not target.is_dir():
         abort(404)
 

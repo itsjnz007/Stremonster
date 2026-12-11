@@ -1335,7 +1335,7 @@
                                                         </svg>
                                                     {% endif %}
                                                 </span>
-                                                <a href="{{ url_for('file_browser.browse_files', relative_path=entry.path) }}">{{ entry.name }}</a>
+                                                <a href="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1' if not entry.is_directory else None) }}">{{ entry.name }}</a>
                                             </div>
                                         </td>
                                         <td class="hide-small">{{ "Folder" if entry.is_directory else "File" }}</td>
