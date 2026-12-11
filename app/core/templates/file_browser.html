@@ -1635,7 +1635,7 @@
                                 <input id="file-share-url" type="url" readonly>
                             </label>
                             <div class="rename-form-actions">
-                                <button id="cancel-file-share" class="secondary-button" type="button">Cancel</button>
+                                <button id="cancel-file-share" class="secondary-button" type="button" autofocus>Cancel</button>
                                 <button id="create-file-share" class="upload-button" type="submit">Create link &amp; copy</button>
                                 <button id="copy-file-share" class="secondary-button" type="button" hidden>Copy link</button>
                             </div>
@@ -2373,7 +2373,6 @@
                         updateFileShareExpiryFields();
                         fileShareDialog.showModal();
                         void refreshFileShares();
-                        fileShareDuration.focus();
                     });
                 });
 
