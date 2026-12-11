@@ -723,7 +723,7 @@ def file_browser_manifest() -> Response:
                 "purpose": "any",
             },
             {
-                "src": url_for(".file_browser_maskable_icon", v=3),
+                "src": url_for(".file_browser_maskable_icon", v=4),
                 "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "maskable",
