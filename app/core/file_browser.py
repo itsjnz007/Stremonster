@@ -658,10 +658,16 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                 else:
                     return flask_redirect(url_for(".browse_files", relative_path=current_path))
         elif action == "upload":
+            is_ajax_upload = request.headers.get("X-Requested-With") == "XMLHttpRequest"
             uploaded_files = request.files.getlist("file")
             if not uploaded_files:
                 error = "Choose at least one file to upload."
                 status = 400
+                if is_ajax_upload:
+                    response = jsonify({"error": error, "uploaded_count": 0})
+                    response.status_code = status
+                    response.headers["Cache-Control"] = "no-store"
+                    return response
             else:
                 upload_errors: list[str] = []
                 uploaded_count = 0
@@ -693,7 +699,20 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                     error = " ".join(upload_errors)
                     if status != 409:
                         status = 400
+                    if is_ajax_upload:
+                        response = jsonify({
+                            "error": error,
+                            "uploaded_count": uploaded_count,
+                        })
+                        response.status_code = status
+                        response.headers["Cache-Control"] = "no-store"
+                        return response
                 elif uploaded_count:
+                    if is_ajax_upload:
+                        response = jsonify({"uploaded_count": uploaded_count})
+                        response.status_code = 201
+                        response.headers["Cache-Control"] = "no-store"
+                        return response
                     return flask_redirect(url_for(".browse_files", relative_path=current_path))
         else:
             abort(400)
