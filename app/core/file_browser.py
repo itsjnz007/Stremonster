@@ -714,6 +714,16 @@ def cancel_file_browser_upload(upload_id: str) -> Response:
     defaults={"theme": "dark"},
     endpoint="file_browser_manifest_v8_dark",
 )
+@file_browser_blueprint.route(
+    "/file-browser-v9-light.webmanifest",
+    defaults={"theme": "light"},
+    endpoint="file_browser_manifest_v9_light",
+)
+@file_browser_blueprint.route(
+    "/file-browser-v9-dark.webmanifest",
+    defaults={"theme": "dark"},
+    endpoint="file_browser_manifest_v9_dark",
+)
 def file_browser_manifest(theme: str = "light") -> Response:
     theme_color = "#17191c" if theme == "dark" else "#f8fafd"
     start_url = url_for(".browse_files", relative_path="")
