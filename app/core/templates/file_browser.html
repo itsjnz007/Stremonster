@@ -1168,7 +1168,7 @@
                     </section>
                 </div>
 
-                {% if admin_configured and session_configured %}
+                {% if admin_configured %}
                     <dialog id="create-root-dialog" class="rename-dialog">
                         <form class="root-create-form" method="post">
                             <input type="hidden" name="action" value="create_root">
@@ -1178,8 +1178,12 @@
                                 <input name="root_name" maxlength="100" required autocomplete="off">
                             </label>
                             <label>
-                                Folder passcode
-                                <input name="root_passcode" type="password" required autocomplete="new-password">
+                                Folder passcode (optional)
+                                <input name="root_passcode" type="password" autocomplete="new-password">
+                                <small class="field-help">Leave blank to open this folder without a passcode.</small>
+                                {% if not session_configured %}
+                                    <small class="field-help">Set FILE_BROWSER_SESSION_SECRET to create a folder protected by a passcode.</small>
+                                {% endif %}
                             </label>
                             <label>
                                 Admin passcode
@@ -1208,7 +1212,7 @@
                         </div>
                         <label for="root-action-passcode">
                             Root or admin passcode
-                            <input id="root-action-passcode" name="passcode" type="password" required autocomplete="current-password">
+                            <input id="root-action-passcode" name="passcode" type="password" autocomplete="current-password">
                         </label>
                         <div class="rename-form-actions">
                             <button id="cancel-root-action" class="secondary-button" type="button">Cancel</button>
@@ -1491,7 +1495,7 @@
         <div class="floating-actions">
             <div id="floating-menu" class="floating-menu" hidden>
                 {% if view_mode == 'landing' %}
-                    <button id="open-create-root" class="floating-menu-item" type="button" {% if not admin_configured or not session_configured %}disabled title="Configure the required environment variables first"{% endif %}>
+                    <button id="open-create-root" class="floating-menu-item" type="button" {% if not admin_configured %}disabled title="Configure FILE_BROWSER_ADMIN_PASSCODE first"{% endif %}>
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                         </svg>

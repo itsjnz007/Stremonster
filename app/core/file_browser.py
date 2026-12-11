@@ -10,6 +10,7 @@ import sys
 import time
 from contextlib import closing
 from datetime import timedelta
+from functools import lru_cache
 from math import ceil, ldexp
 from pathlib import Path
 from threading import Lock
@@ -129,6 +130,11 @@ def _get_root_passcode_hash(root_name: str) -> str | None:
         return None
     passcode_hash = hash_file.read_text(encoding="utf-8").strip()
     return passcode_hash or None
+
+
+@lru_cache(maxsize=256)
+def _is_root_unprotected(root_passcode_hash: str | None) -> bool:
+    return root_passcode_hash is not None and check_password_hash(root_passcode_hash, "")
 
 
 def _store_root_passcode_hash(directory: Path, passcode_hash: str) -> None:
@@ -262,7 +268,7 @@ def ensure_legacy_file_browser_migration() -> None:
 
 
 def _create_file_browser_root(name: str, passcode: str) -> bool:
-    if not _is_valid_folder_name(name) or not passcode:
+    if not _is_valid_folder_name(name):
         return False
     directory = FILE_BROWSER_ROOT / name
     try:
@@ -892,14 +898,14 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                 root_name = request.form.get("root_name", "").strip()
                 root_passcode = request.form.get("root_passcode", "")
                 admin_passcode = request.form.get("admin_passcode", "")
-                if not FILE_BROWSER_SESSION_SECRET:
+                if root_passcode and not FILE_BROWSER_SESSION_SECRET:
                     error = "Set FILE_BROWSER_SESSION_SECRET before creating protected folders."
                     status = 503
                 elif not FILE_BROWSER_ADMIN_PASSCODE:
-                    error = "Set FILE_BROWSER_ADMIN_PASSCODE before creating protected folders."
+                    error = "Set FILE_BROWSER_ADMIN_PASSCODE before creating folders."
                     status = 503
-                elif not _is_valid_folder_name(root_name) or not root_passcode:
-                    error = "Enter a valid folder name and a passcode."
+                elif not _is_valid_folder_name(root_name):
+                    error = "Enter a valid folder name."
                     status = 400
                 else:
                     admin_matches, retry_after = _verify_file_browser_passcode(
@@ -916,7 +922,8 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                         error = "A root folder with that name already exists."
                         status = 409
                     else:
-                        _authorize_root(root_name)
+                        if root_passcode:
+                            _authorize_root(root_name)
                         return flask_redirect(url_for(".browse_files", relative_path=root_name))
             elif action in {"rename_root", "delete_root"}:
                 root_name = request.form.get("root_name", "").strip()
@@ -970,7 +977,10 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         abort(404)
 
     current_path = "" if target == root else target.relative_to(root).as_posix()
-    if not _is_root_authorized(root_name):
+    if (
+        not _is_root_unprotected(root_passcode_hash)
+        and not _is_root_authorized(root_name)
+    ):
         error = None
         status = 200
         if request.method == "POST":

@@ -7,10 +7,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from app.external.tmdb import TmdbCache, TmdbCatalog
 from app.core.caching import CatalogCache
 from app.config import TMDB_API_KEY
-from app.core.multithreading import MultiThreading
 from app.core.logger import Logger
 
-threadpool = MultiThreading(max_workers=1)
 logger = Logger("Catalog")
 
 class Catalog:
@@ -50,8 +48,13 @@ class Catalog:
 
             return None
 
-        # Launch scheduler in background using the threadpool
-        threadpool.run_in_background(_daily_scheduler)
+        scheduler_thread = threading.Thread(
+            target=_daily_scheduler,
+            args=(threading.Event(),),
+            daemon=True,
+            name="catalog-daily-scheduler",
+        )
+        scheduler_thread.start()
 
     def build_catalog(self, pages: int = 10) -> dict[str, Any] | None:
         logger.info(f"Building catalog with {pages} pages...")
