@@ -99,6 +99,7 @@ class FileBrowserEntry(TypedDict):
     path: str
     is_directory: bool
     size: int
+    is_shared: bool
 
 
 class FileBrowserRoot(TypedDict):
@@ -1910,6 +1911,17 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         else:
             abort(400)
 
+    shared_paths: set[str] = set()
+    with _file_browser_share_lock:
+        passcode_data = _get_root_passcode_data(root_name)
+        if passcode_data is not None:
+            now = int(time.time())
+            shared_paths = {
+                str(Path(share["absolute_path"]).resolve())
+                for share in passcode_data["shares"]
+                if share["expires_at"] is None or share["expires_at"] > now
+            }
+
     entries: list[FileBrowserEntry] = []
     for entry in target.iterdir():
         if entry.name == FILE_BROWSER_PASSCODE_HASH_FILENAME or entry.is_symlink():
@@ -1921,6 +1933,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
             "path": entry_path,
             "is_directory": is_directory,
             "size": 0 if is_directory else entry.stat().st_size,
+            "is_shared": not is_directory and str(entry.resolve()) in shared_paths,
         })
     entries.sort(key=lambda entry: (not entry["is_directory"], entry["name"].casefold()))
 

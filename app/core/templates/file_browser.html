@@ -988,6 +988,22 @@
 
         .file-name a:hover { color: #1a73e8; text-decoration: underline; }
 
+        .shared-link-indicator {
+            display: inline-grid;
+            width: 18px;
+            height: 18px;
+            flex: 0 0 18px;
+            place-items: center;
+            color: #1a73e8;
+            vertical-align: middle;
+        }
+
+        .shared-link-indicator svg {
+            display: block;
+            width: 18px;
+            height: 18px;
+        }
+
         .file-icon {
             display: grid;
             width: 34px;
@@ -1735,6 +1751,14 @@
                                                     {% endif %}
                                                 </span>
                                                 <a href="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1' if not entry.is_directory else None) }}">{{ entry.name }}</a>
+                                                {% if entry.is_shared %}
+                                                    <span class="shared-link-indicator" role="img" aria-label="Shared file" title="Shared">
+                                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                            <path d="M10.5 13.5a4 4 0 0 0 5.66 0l3-3a4 4 0 1 0-5.66-5.66l-1.2 1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                                                            <path d="M13.5 10.5a4 4 0 0 0-5.66 0l-3 3a4 4 0 1 0 5.66 5.66l1.2-1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                                                        </svg>
+                                                    </span>
+                                                {% endif %}
                                             </div>
                                         </td>
                                         <td class="hide-small">{{ "Folder" if entry.is_directory else "File" }}</td>
@@ -3005,6 +3029,38 @@
                     fileShareUnit.disabled = neverExpires;
                 }
 
+                function updateFileShareIndicator(relativePath, isShared) {
+                    const shareButton = Array.from(document.querySelectorAll(".share-button"))
+                        .find((button) => button.dataset.entryPath === relativePath);
+                    if (!shareButton) {
+                        return;
+                    }
+                    const fileName = shareButton.closest("tr")?.querySelector(".file-name");
+                    if (!fileName) {
+                        return;
+                    }
+                    const existingIndicator = fileName.querySelector(".shared-link-indicator");
+                    if (!isShared) {
+                        existingIndicator?.remove();
+                        return;
+                    }
+                    if (existingIndicator) {
+                        return;
+                    }
+                    const indicator = document.createElement("span");
+                    indicator.className = "shared-link-indicator";
+                    indicator.setAttribute("role", "img");
+                    indicator.setAttribute("aria-label", "Shared file");
+                    indicator.title = "Shared";
+                    indicator.innerHTML = `
+                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M10.5 13.5a4 4 0 0 0 5.66 0l3-3a4 4 0 1 0-5.66-5.66l-1.2 1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                            <path d="M13.5 10.5a4 4 0 0 0-5.66 0l-3 3a4 4 0 1 0 5.66 5.66l1.2-1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                    `;
+                    fileName.append(indicator);
+                }
+
                 async function refreshFileShares() {
                     fileShareList.replaceChildren();
                     fileShareListStatus.textContent = "Loading active links…";
@@ -3019,6 +3075,7 @@
                         if (!response.ok || !Array.isArray(result.shares)) {
                             throw new Error("Could not load active share links.");
                         }
+                        updateFileShareIndicator(fileSharePath.value, result.shares.length > 0);
 
                         for (const share of result.shares) {
                             if (
