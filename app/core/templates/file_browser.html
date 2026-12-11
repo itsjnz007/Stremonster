@@ -781,6 +781,9 @@
         .inline-action-form { margin: 0; }
 
         .download-status {
+            display: flex;
+            align-items: center;
+            gap: 12px;
             margin: 0 0 18px;
             padding: 11px 14px;
             border: 1px solid #d2e3fc;
@@ -790,6 +793,7 @@
             font-size: 13px;
         }
 
+        .download-status p { flex: 1; margin: 0; }
         .download-status[hidden] { display: none; }
 
         .rename-dialog {
@@ -1632,7 +1636,10 @@
                 <div class="current-root-storage">
                     {{ root_storage_meter(storage_used_bytes, storage_limit_bytes) }}
                 </div>
-                <p id="directory-download-status" class="download-status" role="status" aria-live="polite" hidden></p>
+                <div id="directory-download-notification" class="download-status" hidden>
+                    <p id="directory-download-status" role="status" aria-live="polite"></p>
+                    <button id="cancel-active-upload" class="entry-action danger" type="button" hidden>Cancel upload</button>
+                </div>
                 <div class="download-status-actions">
                     <button id="start-individual-downloads" class="entry-action" type="button" hidden></button>
                     <button id="cancel-individual-downloads" class="entry-action" type="button" hidden>Cancel</button>
@@ -2160,6 +2167,8 @@
             const openUpload = document.getElementById("open-upload");
             const uploadDialogElement = document.getElementById("upload-dialog");
             const directoryDownloadStatus = document.getElementById("directory-download-status");
+            const directoryDownloadNotification = document.getElementById("directory-download-notification");
+            const cancelActiveUpload = document.getElementById("cancel-active-upload");
             const startIndividualDownloads = document.getElementById("start-individual-downloads");
             const cancelIndividualDownloads = document.getElementById("cancel-individual-downloads");
             const batchDownloadButtons = Array.from(
@@ -2178,17 +2187,27 @@
             const bulkDeleteInputs = document.getElementById("bulk-delete-inputs");
             let activeDirectoryDownload = false;
             let uploadInProgress = false;
+            let uploadCancelled = false;
+            let activeUploadRequest = null;
             let pendingIndividualDownloads = null;
             let pendingDownloadDescription = "";
             let directoryDownloadStatusTimeout;
 
+            window.addEventListener("beforeunload", (event) => {
+                if (!uploadInProgress) {
+                    return;
+                }
+                event.preventDefault();
+                event.returnValue = "";
+            });
+
             function updateDirectoryDownloadStatus(message, dismissAfterMilliseconds = 0) {
                 window.clearTimeout(directoryDownloadStatusTimeout);
                 directoryDownloadStatus.textContent = message;
-                directoryDownloadStatus.hidden = false;
+                directoryDownloadNotification.hidden = false;
                 if (dismissAfterMilliseconds > 0) {
                     directoryDownloadStatusTimeout = window.setTimeout(() => {
-                        directoryDownloadStatus.hidden = true;
+                        directoryDownloadNotification.hidden = true;
                         directoryDownloadStatus.textContent = "";
                     }, dismissAfterMilliseconds);
                 }
@@ -2202,9 +2221,36 @@
                 }
             }
 
+            function formatUploadSpeed(bytesPerSecond) {
+                if (bytesPerSecond >= 1_000_000_000) {
+                    return `${(bytesPerSecond / 1_000_000_000).toFixed(2)} GB/s`;
+                }
+                if (bytesPerSecond >= 1_000_000) {
+                    return `${(bytesPerSecond / 1_000_000).toFixed(2)} MB/s`;
+                }
+                if (bytesPerSecond >= 1_000) {
+                    return `${(bytesPerSecond / 1_000).toFixed(1)} KB/s`;
+                }
+                return `${Math.round(bytesPerSecond)} B/s`;
+            }
+
+            function formatUploadSize(bytes) {
+                if (bytes >= 1_000_000_000) {
+                    return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+                }
+                if (bytes >= 1_000_000) {
+                    return `${(bytes / 1_000_000).toFixed(1)} MB`;
+                }
+                if (bytes >= 1_000) {
+                    return `${(bytes / 1_000).toFixed(1)} KB`;
+                }
+                return `${Math.round(bytes)} B`;
+            }
+
             function sendUploadChunk(url, chunk, offset, onProgress) {
                 return new Promise((resolve, reject) => {
                     const xhr = new XMLHttpRequest();
+                    activeUploadRequest = xhr;
                     xhr.open("PUT", url);
                     xhr.setRequestHeader("Upload-Offset", String(offset));
                     xhr.upload.addEventListener("progress", (progressEvent) => {
@@ -2213,6 +2259,9 @@
                         }
                     });
                     xhr.addEventListener("load", () => {
+                        if (activeUploadRequest === xhr) {
+                            activeUploadRequest = null;
+                        }
                         const result = parseUploadResponse(xhr.responseText);
                         if (xhr.status >= 200 && xhr.status < 300) {
                             resolve(result);
@@ -2225,11 +2274,31 @@
                         ));
                     });
                     xhr.addEventListener("error", () => {
+                        if (activeUploadRequest === xhr) {
+                            activeUploadRequest = null;
+                        }
                         reject(new Error("Upload failed because of a network error."));
+                    });
+                    xhr.addEventListener("abort", () => {
+                        if (activeUploadRequest === xhr) {
+                            activeUploadRequest = null;
+                        }
+                        reject(new Error("Upload canceled."));
                     });
                     xhr.send(chunk);
                 });
             }
+
+            cancelActiveUpload.addEventListener("click", () => {
+                if (!uploadInProgress || uploadCancelled) {
+                    return;
+                }
+                uploadCancelled = true;
+                cancelActiveUpload.disabled = true;
+                cancelActiveUpload.textContent = "Cancelling…";
+                updateDirectoryDownloadStatus("Cancelling upload…");
+                activeUploadRequest?.abort();
+            });
 
             uploadForm.addEventListener("submit", async (event) => {
                 event.preventDefault();
@@ -2240,28 +2309,41 @@
                 const files = Array.from(fileInput.files);
                 const fileCount = files.length;
                 const totalBytes = files.reduce((total, file) => total + file.size, 0);
+                const uploadLabel = `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}`;
                 let completedBytes = 0;
-                let completedFiles = 0;
                 let uploadedCount = 0;
+                const uploadStartedAt = performance.now();
+                uploadCancelled = false;
                 uploadInProgress = true;
                 uploadSubmit.disabled = true;
                 openUpload.disabled = true;
+                cancelActiveUpload.hidden = false;
+                cancelActiveUpload.disabled = false;
+                cancelActiveUpload.textContent = "Cancel upload";
                 uploadDialogElement.close();
-                updateDirectoryDownloadStatus(
-                    `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}… 0%`
-                );
 
                 const updateUploadProgress = (currentFileBytes) => {
-                    const percentage = totalBytes > 0
-                        ? Math.floor((completedBytes + currentFileBytes) * 100 / totalBytes)
-                        : Math.floor(completedFiles * 100 / fileCount);
+                    const uploadedBytes = completedBytes + currentFileBytes;
+                    const completedSize = formatUploadSize(
+                        Math.min(uploadedBytes, totalBytes)
+                    );
+                    const totalSize = formatUploadSize(totalBytes);
+                    const elapsedSeconds = Math.max(
+                        (performance.now() - uploadStartedAt) / 1000,
+                        0.001
+                    );
+                    const speed = formatUploadSpeed(uploadedBytes / elapsedSeconds);
                     updateDirectoryDownloadStatus(
-                        `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}… ${percentage}%`
+                        `${uploadLabel}… ${completedSize} of ${totalSize} completed · Avg ${speed}`
                     );
                 };
+                updateUploadProgress(0);
 
                 try {
                     for (const file of files) {
+                        if (uploadCancelled) {
+                            throw new Error("Upload canceled.");
+                        }
                         const sessionResponse = await fetch(uploadSessionUrl, {
                             method: "POST",
                             headers: {
@@ -2296,6 +2378,9 @@
                         let offset = 0;
                         try {
                             do {
+                                if (uploadCancelled) {
+                                    throw new Error("Upload canceled.");
+                                }
                                 const end = Math.min(offset + chunkSize, file.size);
                                 const result = await sendUploadChunk(
                                     uploadSession.chunk_url,
@@ -2306,7 +2391,6 @@
                                 if (result.complete) {
                                     uploadedCount += 1;
                                     completedBytes += file.size;
-                                    completedFiles += 1;
                                     updateUploadProgress(0);
                                     break;
                                 }
@@ -2322,6 +2406,8 @@
                         }
                     }
 
+                    uploadInProgress = false;
+                    cancelActiveUpload.hidden = true;
                     updateDirectoryDownloadStatus(
                         `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"}. Refreshing…`,
                         5000
@@ -2332,13 +2418,23 @@
                         ? error.message
                         : "Upload failed because of an unexpected error.";
                     const hasPartialSuccess = uploadedCount > 0;
-                    updateDirectoryDownloadStatus(
-                        hasPartialSuccess
+                    const statusMessage = uploadCancelled
+                        ? hasPartialSuccess
+                            ? `Upload canceled. ${uploadedCount} file(s) uploaded.`
+                            : "Upload canceled."
+                        : hasPartialSuccess
                             ? `Uploaded ${uploadedCount} file(s). ${message}`
-                            : message,
+                            : message;
+                    updateDirectoryDownloadStatus(
+                        statusMessage,
                         7000
                     );
-                    uploadInProgress = hasPartialSuccess;
+                    uploadInProgress = false;
+                    uploadCancelled = false;
+                    activeUploadRequest = null;
+                    cancelActiveUpload.hidden = true;
+                    cancelActiveUpload.disabled = false;
+                    cancelActiveUpload.textContent = "Cancel upload";
                     uploadSubmit.disabled = hasPartialSuccess;
                     openUpload.disabled = hasPartialSuccess;
                     if (hasPartialSuccess) {
