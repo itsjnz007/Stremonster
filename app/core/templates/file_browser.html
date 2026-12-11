@@ -1274,7 +1274,7 @@
                         </div>
                         <div class="rename-form-actions">
                             <button id="cancel-upload" class="secondary-button" type="button">Cancel</button>
-                            <button class="upload-button" type="submit">Upload</button>
+                            <button id="upload-submit" class="upload-button" type="submit">Upload</button>
                         </div>
                     </form>
                 </dialog>
@@ -1458,6 +1458,10 @@
             const renameEntryName = document.getElementById("rename-entry-name");
             const renameNewName = document.getElementById("rename-new-name");
             const cancelRename = document.getElementById("cancel-rename");
+            const uploadForm = document.getElementById("upload-form");
+            const uploadSubmit = document.getElementById("upload-submit");
+            const openUpload = document.getElementById("open-upload");
+            const uploadDialogElement = document.getElementById("upload-dialog");
             const directoryDownloadStatus = document.getElementById("directory-download-status");
             const startIndividualDownloads = document.getElementById("start-individual-downloads");
             const cancelIndividualDownloads = document.getElementById("cancel-individual-downloads");
@@ -1476,6 +1480,7 @@
             const bulkDeleteForm = document.getElementById("bulk-delete-form");
             const bulkDeleteInputs = document.getElementById("bulk-delete-inputs");
             let activeDirectoryDownload = false;
+            let uploadInProgress = false;
             let pendingIndividualDownloads = null;
             let pendingDownloadDescription = "";
             let directoryDownloadStatusTimeout;
@@ -1491,6 +1496,78 @@
                     }, dismissAfterMilliseconds);
                 }
             }
+
+            uploadForm.addEventListener("submit", (event) => {
+                event.preventDefault();
+                if (uploadInProgress) {
+                    return;
+                }
+
+                const fileCount = fileInput.files.length;
+                uploadInProgress = true;
+                uploadSubmit.disabled = true;
+                openUpload.disabled = true;
+                uploadDialogElement.close();
+                updateDirectoryDownloadStatus(
+                    `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}… 0%`
+                );
+
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", uploadForm.action || window.location.href);
+                xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+                xhr.upload.addEventListener("progress", (progressEvent) => {
+                    if (progressEvent.lengthComputable) {
+                        const percentage = Math.floor(
+                            progressEvent.loaded * 100 / progressEvent.total
+                        );
+                        updateDirectoryDownloadStatus(
+                            `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}… ${percentage}%`
+                        );
+                    }
+                });
+                xhr.addEventListener("load", () => {
+                    let result = {};
+                    try {
+                        result = JSON.parse(xhr.responseText);
+                    } catch {
+                        result = {};
+                    }
+
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        const uploadedCount = Number.isInteger(result.uploaded_count)
+                            ? result.uploaded_count
+                            : fileCount;
+                        updateDirectoryDownloadStatus(
+                            `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"}. Refreshing…`,
+                            5000
+                        );
+                        window.setTimeout(() => window.location.reload(), 1000);
+                        return;
+                    }
+
+                    const message = typeof result.error === "string"
+                        ? result.error
+                        : `Upload failed (HTTP ${xhr.status}).`;
+                    const hasPartialSuccess = Number(result.uploaded_count) > 0;
+                    updateDirectoryDownloadStatus(message, 7000);
+                    uploadInProgress = hasPartialSuccess;
+                    uploadSubmit.disabled = hasPartialSuccess;
+                    openUpload.disabled = hasPartialSuccess;
+                    if (hasPartialSuccess) {
+                        window.setTimeout(() => window.location.reload(), 7000);
+                    }
+                });
+                xhr.addEventListener("error", () => {
+                    uploadInProgress = false;
+                    uploadSubmit.disabled = false;
+                    openUpload.disabled = false;
+                    updateDirectoryDownloadStatus(
+                        "Upload failed because of a network error. Please try again.",
+                        7000
+                    );
+                });
+                xhr.send(new FormData(uploadForm));
+            });
 
             function resetBatchDownloadControls() {
                 activeDirectoryDownload = false;
