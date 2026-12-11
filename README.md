@@ -53,10 +53,11 @@ download it. Users who unlock a root folder can create subfolders within it.
 Access remains active while navigating or refreshing; use **Lock folder** to
 lock the current root, or return to **My Drive** to lock all roots in the
 browser session. Download, rename, and delete controls for files and subfolders
-are shown only inside an unlocked root. Select multiple items to download them
-together as a ZIP or delete them; all selected folders must be empty before a
-bulk delete can proceed. Root folders can be renamed or deleted from Home
-after entering their own or the admin passcode; only empty root folders can be
-deleted.
+are shown only inside an unlocked root. Folders and multiple selections are
+downloaded as individual files, not as an archive; browsers may ask permission
+for multiple downloads, and folder structure is not preserved. Selected items
+can also be deleted; all selected folders must be empty before a bulk delete
+can proceed. Root folders can be renamed or deleted from Home after entering
+their own or the admin passcode; only empty root folders can be deleted.
 The Home page's Settings card includes a dark-mode preference saved in the
 browser's local storage and applied across file browser pages.

@@ -12,7 +12,7 @@ FILE_BROWSER_SESSION_SECRET = os.getenv("FILE_BROWSER_SESSION_SECRET")
 FILE_BROWSER_ROOT = Path(
     os.getenv(
         "FILE_BROWSER_ROOT",
-        str(Path(__file__).resolve().parent / "uploads"),
+        str(Path(__file__).resolve().parent / ".uploads"),
     )
 )
 

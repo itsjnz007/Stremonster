@@ -26,7 +26,7 @@ class AniBridgeV3Resolver:
         self.mappings_db: Dict[str, Dict[str, Dict[str, str]]] # = self.load_database()
         self.cache: TvdbCache = TvdbCache()
 
-    def load_database(self):
+    def load_database(self) -> None:
             logger.info(f"Sourcing distribution payload from Release channel...")
             while True:
                 try:
@@ -36,6 +36,7 @@ class AniBridgeV3Resolver:
                     # return response.json()
                     self.mappings_db = response.json()
                     logger.info(f"Successfully bootstrapped database asset file from GitHub Releases.")
+                    return
                 except Exception as e:
                     logger.error(f"Failed to bootstrap database asset file from GitHub Releases: {e}")
                     time.sleep(5)

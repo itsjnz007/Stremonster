@@ -1,14 +1,10 @@
 import errno
 import hmac
 import os
-import secrets
 import shutil
 import sqlite3
 import sys
-import tempfile
 import time
-import zipfile
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import timedelta
 from math import ceil, ldexp
@@ -24,7 +20,6 @@ from flask import (
     redirect as flask_redirect,
     render_template,
     request,
-    send_file,
     send_from_directory,
     session,
     url_for,
@@ -70,27 +65,10 @@ class FileBrowserRoot(TypedDict):
     path: str
 
 
-class FileBrowserDownloadJob(TypedDict):
-    root_name: str
-    download_name: str
-    status: str
-    files_done: int
-    files_total: int
-    bytes_done: int
-    bytes_total: int
-    archive_path: str | None
-    error: str | None
-    finished_at: float | None
-
-
-_file_browser_download_executor = ThreadPoolExecutor(max_workers=2)
-_file_browser_download_jobs: dict[str, FileBrowserDownloadJob] = {}
-_file_browser_download_jobs_lock = Lock()
 _file_browser_lockouts: dict[str, tuple[float, int]] = {}
 _file_browser_lockouts_lock = Lock()
 _legacy_file_browser_migration_lock = Lock()
 _legacy_file_browser_migration_complete = False
-_FILE_BROWSER_DOWNLOAD_JOB_TTL = 3600
 
 
 def _resolve_file_browser_path(relative_path: str) -> tuple[Path, Path]:
@@ -362,35 +340,10 @@ def _lock_root(root_name: str | None = None) -> None:
         session.pop("file_browser_authorized_roots", None)
 
 
-def _cleanup_file_browser_download_jobs() -> None:
-    cutoff = time.time() - _FILE_BROWSER_DOWNLOAD_JOB_TTL
-    with _file_browser_download_jobs_lock:
-        expired_job_ids = [
-            job_id
-            for job_id, job in _file_browser_download_jobs.items()
-            if job["finished_at"] is not None and job["finished_at"] < cutoff
-        ]
-        for job_id in expired_job_ids:
-            job = _file_browser_download_jobs.pop(job_id)
-            if job["archive_path"]:
-                Path(job["archive_path"]).unlink(missing_ok=True)
-
-
-def _remove_file_browser_download_job(job_id: str) -> None:
-    with _file_browser_download_jobs_lock:
-        job = _file_browser_download_jobs.pop(job_id, None)
-    if job and job["archive_path"]:
-        Path(job["archive_path"]).unlink(missing_ok=True)
-
-
-def _collect_file_browser_archive_entries(
-    selected_paths: list[Path],
-) -> list[tuple[Path, str, bool, int]]:
-    entries: list[tuple[Path, str, bool, int]] = []
+def _collect_file_browser_download_files(selected_paths: list[Path]) -> list[Path]:
+    files: list[Path] = []
     for selected_path in selected_paths:
         if selected_path.is_dir():
-            archive_prefix = selected_path.name
-            entries.append((selected_path, f"{archive_prefix}/", True, 0))
             for current_directory, directory_names, file_names in os.walk(
                 selected_path,
                 followlinks=False,
@@ -402,12 +355,6 @@ def _collect_file_browser_archive_entries(
                     if name != FILE_BROWSER_PASSCODE_HASH_FILENAME
                     and not (current_path / name).is_symlink()
                 )
-                for name in directory_names:
-                    entry_path = current_path / name
-                    archive_name = (
-                        f"{archive_prefix}/{entry_path.relative_to(selected_path).as_posix()}/"
-                    )
-                    entries.append((entry_path, archive_name, True, 0))
                 for name in sorted(file_names):
                     entry_path = current_path / name
                     if (
@@ -416,116 +363,25 @@ def _collect_file_browser_archive_entries(
                         or not entry_path.is_file()
                     ):
                         continue
-                    archive_name = (
-                        f"{archive_prefix}/{entry_path.relative_to(selected_path).as_posix()}"
-                    )
-                    entries.append((entry_path, archive_name, False, entry_path.stat().st_size))
+                    files.append(entry_path)
         elif (
             selected_path.name != FILE_BROWSER_PASSCODE_HASH_FILENAME
             and selected_path.is_file()
             and not selected_path.is_symlink()
         ):
-            entries.append(
-                (selected_path, selected_path.name, False, selected_path.stat().st_size)
-            )
-    return entries
+            files.append(selected_path)
+    return files
 
 
-def _build_file_browser_directory_archive(job_id: str, selected_paths: list[Path]) -> None:
-    archive_path: str | None = None
-    try:
-        with _file_browser_download_jobs_lock:
-            _file_browser_download_jobs[job_id]["status"] = "scanning"
-
-        entries = _collect_file_browser_archive_entries(selected_paths)
-        file_count = sum(not is_directory for _, _, is_directory, _ in entries)
-        byte_count = sum(size for _, _, is_directory, size in entries if not is_directory)
-        with _file_browser_download_jobs_lock:
-            job = _file_browser_download_jobs[job_id]
-            job["files_total"] = file_count
-            job["bytes_total"] = byte_count
-            job["status"] = "compressing"
-
-        cache_directory = Path(CACHE_DIR).resolve()
-        cache_directory.mkdir(parents=True, exist_ok=True)
-        archive_fd, archive_path = tempfile.mkstemp(
-            prefix="file-browser-",
-            suffix=".zip",
-            dir=str(cache_directory),
-        )
-        os.close(archive_fd)
-
-        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for entry_path, archive_name, is_directory, _ in entries:
-                if is_directory:
-                    archive.writestr(archive_name, "")
-                    continue
-                archive_info = zipfile.ZipInfo(archive_name)
-                archive_info.compress_type = zipfile.ZIP_DEFLATED
-                with entry_path.open("rb") as source, archive.open(
-                    archive_info,
-                    "w",
-                    force_zip64=True,
-                ) as destination:
-                    while chunk := source.read(1024 * 1024):
-                        destination.write(chunk)
-                        with _file_browser_download_jobs_lock:
-                            _file_browser_download_jobs[job_id]["bytes_done"] += len(chunk)
-                with _file_browser_download_jobs_lock:
-                    _file_browser_download_jobs[job_id]["files_done"] += 1
-
-        with _file_browser_download_jobs_lock:
-            job = _file_browser_download_jobs[job_id]
-            job["archive_path"] = archive_path
-            job["status"] = "ready"
-            job["finished_at"] = time.time()
-    except Exception as error:
-        if archive_path:
-            Path(archive_path).unlink(missing_ok=True)
-        logger.error(f"Failed to create ZIP archive for download job {job_id}: {error}")
-        with _file_browser_download_jobs_lock:
-            job = _file_browser_download_jobs.get(job_id)
-            if job:
-                job["status"] = "failed"
-                job["error"] = "Could not create a ZIP archive for the selected items."
-                job["finished_at"] = time.time()
-
-
-def _get_authorized_file_browser_download_job(job_id: str) -> FileBrowserDownloadJob:
-    with _file_browser_download_jobs_lock:
-        stored_job = _file_browser_download_jobs.get(job_id)
-        if stored_job is None:
-            abort(404)
-        job: FileBrowserDownloadJob = {
-            "root_name": stored_job["root_name"],
-            "download_name": stored_job["download_name"],
-            "status": stored_job["status"],
-            "files_done": stored_job["files_done"],
-            "files_total": stored_job["files_total"],
-            "bytes_done": stored_job["bytes_done"],
-            "bytes_total": stored_job["bytes_total"],
-            "archive_path": stored_job["archive_path"],
-            "error": stored_job["error"],
-            "finished_at": stored_job["finished_at"],
-        }
-    if _get_root_passcode_hash(job["root_name"]) is None:
-        abort(404)
-    if not _is_root_authorized(job["root_name"]):
-        abort(403)
-    return job
-
-
-@file_browser_blueprint.route("/file-browser-download-jobs", methods=["POST"])
-def start_file_browser_directory_download() -> tuple[Response, int]:
+@file_browser_blueprint.route("/file-browser-download-manifests", methods=["POST"])
+def file_browser_download_manifest() -> Response:
     relative_paths = request.form.getlist("paths")
-    if not relative_paths:
-        single_path = request.form.get("path")
-        relative_paths = [single_path] if single_path else []
     if not relative_paths:
         abort(400)
 
     selected_paths: list[Path] = []
     root_name: str | None = None
+    root_path: Path | None = None
     selection_parent: Path | None = None
     for relative_path in relative_paths:
         root, target = _resolve_file_browser_path(relative_path)
@@ -540,89 +396,32 @@ def start_file_browser_directory_download() -> tuple[Response, int]:
         selected_root_name = relative_target.parts[0]
         if root_name is None:
             root_name = selected_root_name
+            root_path = root
             selection_parent = target.parent
         elif selected_root_name != root_name or target.parent != selection_parent:
             abort(400)
         selected_paths.append(target)
 
-    if root_name is None:
+    if root_name is None or root_path is None:
         abort(400)
     if _get_root_passcode_hash(root_name) is None:
         abort(404)
     if not _is_root_authorized(root_name):
         abort(403)
 
-    _cleanup_file_browser_download_jobs()
-    job_id = secrets.token_urlsafe(32)
-    download_name = (
-        f"{selected_paths[0].name}.zip"
-        if len(selected_paths) == 1 and selected_paths[0].is_dir()
-        else "selected-items.zip"
-    )
-    job: FileBrowserDownloadJob = {
-        "root_name": root_name,
-        "download_name": download_name,
-        "status": "queued",
-        "files_done": 0,
-        "files_total": 0,
-        "bytes_done": 0,
-        "bytes_total": 0,
-        "archive_path": None,
-        "error": None,
-        "finished_at": None,
-    }
-    with _file_browser_download_jobs_lock:
-        _file_browser_download_jobs[job_id] = job
-    _file_browser_download_executor.submit(
-        _build_file_browser_directory_archive,
-        job_id,
-        selected_paths,
-    )
-    return jsonify({
-        "job_id": job_id,
-        "status_url": url_for(".file_browser_directory_download_status", job_id=job_id),
-        "download_url": url_for(".download_file_browser_directory_archive", job_id=job_id),
-    }), 202
-
-
-@file_browser_blueprint.route("/file-browser-download-jobs/<job_id>", methods=["GET"])
-def file_browser_directory_download_status(job_id: str) -> Response:
-    _cleanup_file_browser_download_jobs()
-    job = _get_authorized_file_browser_download_job(job_id)
     response = jsonify({
-        "status": job["status"],
-        "files_done": job["files_done"],
-        "files_total": job["files_total"],
-        "bytes_done": job["bytes_done"],
-        "bytes_total": job["bytes_total"],
-        "download_name": job["download_name"],
-        "error": job["error"],
-        "download_url": (
-            url_for(".download_file_browser_directory_archive", job_id=job_id)
-            if job["status"] == "ready"
-            else None
-        ),
+        "files": [
+            {
+                "name": file_path.name,
+                "url": url_for(
+                    ".browse_files",
+                    relative_path=file_path.relative_to(root_path).as_posix(),
+                ),
+            }
+            for file_path in _collect_file_browser_download_files(selected_paths)
+        ],
     })
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@file_browser_blueprint.route("/file-browser-download-jobs/<job_id>/archive", methods=["GET"])
-def download_file_browser_directory_archive(job_id: str) -> Response:
-    _cleanup_file_browser_download_jobs()
-    job = _get_authorized_file_browser_download_job(job_id)
-    archive_path = job["archive_path"]
-    if job["status"] != "ready" or not archive_path or not Path(archive_path).is_file():
-        abort(409)
-
-    response = send_file(
-        archive_path,
-        as_attachment=True,
-        download_name=job["download_name"],
-        mimetype="application/zip",
-    )
     response.headers["Cache-Control"] = "private, no-store"
-    response.call_on_close(lambda: _remove_file_browser_download_job(job_id))
     return response
 
 

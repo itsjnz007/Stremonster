@@ -614,6 +614,8 @@
             text-decoration: none;
         }
 
+        .entry-action[hidden] { display: none; }
+
         .entry-action.icon-action {
             width: 34px;
             min-width: 34px;
@@ -1092,6 +1094,10 @@
                 <h1 class="page-heading">{{ current_path.split('/')[-1] }}</h1>
                 <p class="page-subtitle">Browse and manage files here. Returning to Home locks all root folders.</p>
                 <p id="directory-download-status" class="download-status" role="status" aria-live="polite" hidden></p>
+                <div class="download-status-actions">
+                    <button id="start-individual-downloads" class="entry-action" type="button" hidden></button>
+                    <button id="cancel-individual-downloads" class="entry-action" type="button" hidden>Cancel</button>
+                </div>
 
                 {% if error %}
                     <p class="error-message" role="alert">{{ error }}</p>
@@ -1106,10 +1112,10 @@
                                 <span id="selection-count" class="selection-count" aria-live="polite">0 selected</span>
                                 <button
                                     id="download-selected"
-                                    class="entry-action zip-download-button"
+                                    class="entry-action batch-download-button"
                                     type="button"
-                                    data-start-url="{{ url_for('file_browser.start_file_browser_directory_download') }}"
-                                >Download ZIP</button>
+                                    data-manifest-url="{{ url_for('file_browser.file_browser_download_manifest') }}"
+                                >Download</button>
                                 <button id="delete-selected" class="entry-action danger" type="button">Delete</button>
                             </div>
                         </div>
@@ -1175,18 +1181,18 @@
                                             <div class="entry-actions">
                                                 {% if entry.is_directory %}
                                                     <button
-                                                        class="entry-action icon-action directory-download-button zip-download-button"
+                                                        class="entry-action icon-action batch-download-button directory-download-button"
                                                         type="button"
                                                         data-entry-name="{{ entry.name }}"
                                                         data-entry-path="{{ entry.path }}"
-                                                        data-start-url="{{ url_for('file_browser.start_file_browser_directory_download') }}"
-                                                        aria-label="Download ZIP {{ entry.name }}"
-                                                        title="Download ZIP"
+                                                        data-manifest-url="{{ url_for('file_browser.file_browser_download_manifest') }}"
+                                                        aria-label="Download {{ entry.name }}"
+                                                        title="Download"
                                                     >
                                                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                                             <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 16v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
                                                         </svg>
-                                                        <span class="sr-only">Download ZIP</span>
+                                                        <span class="sr-only">Download</span>
                                                     </button>
                                                 {% else %}
                                                     <a
@@ -1444,11 +1450,10 @@
             const renameNewName = document.getElementById("rename-new-name");
             const cancelRename = document.getElementById("cancel-rename");
             const directoryDownloadStatus = document.getElementById("directory-download-status");
-            const directoryDownloadButtons = Array.from(
-                document.querySelectorAll(".directory-download-button")
-            );
-            const zipDownloadButtons = Array.from(
-                document.querySelectorAll(".zip-download-button")
+            const startIndividualDownloads = document.getElementById("start-individual-downloads");
+            const cancelIndividualDownloads = document.getElementById("cancel-individual-downloads");
+            const batchDownloadButtons = Array.from(
+                document.querySelectorAll(".batch-download-button")
             );
             const itemSelectionCheckboxes = Array.from(
                 document.querySelectorAll(".item-selection")
@@ -1462,11 +1467,9 @@
             const bulkDeleteForm = document.getElementById("bulk-delete-form");
             const bulkDeleteInputs = document.getElementById("bulk-delete-inputs");
             let activeDirectoryDownload = false;
+            let pendingIndividualDownloads = null;
+            let pendingDownloadDescription = "";
             let directoryDownloadStatusTimeout;
-
-            function wait(milliseconds) {
-                return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
-            }
 
             function updateDirectoryDownloadStatus(message, dismissAfterMilliseconds = 0) {
                 window.clearTimeout(directoryDownloadStatusTimeout);
@@ -1480,104 +1483,113 @@
                 }
             }
 
-            async function startZipDownload(button, paths, description) {
+            function resetBatchDownloadControls() {
+                activeDirectoryDownload = false;
+                pendingIndividualDownloads = null;
+                pendingDownloadDescription = "";
+                startIndividualDownloads.hidden = true;
+                cancelIndividualDownloads.hidden = true;
+                batchDownloadButtons.forEach((button) => {
+                    button.disabled = false;
+                    if (button.id === "download-selected") {
+                        button.textContent = "Download";
+                    }
+                });
+            }
+
+            async function prepareIndividualDownloads(button, paths, description) {
                 if (activeDirectoryDownload) {
                     return;
                 }
 
                 activeDirectoryDownload = true;
-                zipDownloadButtons.forEach((downloadButton) => {
+                batchDownloadButtons.forEach((downloadButton) => {
                     downloadButton.disabled = true;
                 });
-                if (!button.classList.contains("directory-download-button")) {
-                    button.textContent = "Preparing ZIP…";
+                if (button.id === "download-selected") {
+                    button.textContent = "Preparing…";
                 }
-                updateDirectoryDownloadStatus(`Preparing ZIP for ${description}…`);
+                updateDirectoryDownloadStatus(`Finding files to download from ${description}…`);
 
                 try {
                     const formData = new URLSearchParams();
                     paths.forEach((path) => formData.append("paths", path));
-                    const startResponse = await fetch(button.dataset.startUrl, {
+                    const response = await fetch(button.dataset.manifestUrl, {
                         method: "POST",
                         headers: {
                             "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
                         },
                         body: formData,
                     });
-                    if (!startResponse.ok) {
-                        throw new Error("Could not start the ZIP download.");
+                    if (!response.ok) {
+                        throw new Error("Could not prepare the selected downloads.");
                     }
-
-                    const job = await startResponse.json();
-                    let downloadUrl;
-                    let downloadName;
-                    while (!downloadUrl) {
-                        await wait(500);
-                        const statusResponse = await fetch(job.status_url, { cache: "no-store" });
-                        if (!statusResponse.ok) {
-                            throw new Error("Could not check ZIP creation progress.");
-                        }
-                        const progress = await statusResponse.json();
-
-                        if (progress.status === "failed") {
-                            throw new Error(progress.error || "Could not create the ZIP archive.");
-                        }
-                        if (progress.status === "ready") {
-                            downloadUrl = progress.download_url;
-                            downloadName = progress.download_name;
-                            break;
-                        }
-
-                        if (progress.status === "compressing") {
-                            const percentage = Math.min(100, progress.bytes_total > 0
-                                ? Math.floor(progress.bytes_done * 100 / progress.bytes_total)
-                                : progress.files_total > 0
-                                    ? Math.floor(progress.files_done * 100 / progress.files_total)
-                                    : 100);
-                            updateDirectoryDownloadStatus(
-                                `Creating ZIP for ${description}… ${percentage}% ` +
-                                `(${progress.files_done} of ${progress.files_total} files)`
-                            );
-                        } else {
-                            updateDirectoryDownloadStatus(`Scanning ${description} before compression…`);
-                        }
+                    const manifest = await response.json();
+                    if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+                        throw new Error("No files were found to download.");
                     }
-
-                    if (!downloadUrl || !downloadName) {
-                        throw new Error("The ZIP archive was not available.");
+                    if (manifest.files.some((file) => (
+                        !file || typeof file.url !== "string" || typeof file.name !== "string"
+                    ))) {
+                        throw new Error("The download list was invalid.");
                     }
-                    const downloadLink = document.createElement("a");
-                    downloadLink.href = downloadUrl;
-                    downloadLink.download = downloadName;
-                    document.body.append(downloadLink);
-                    downloadLink.click();
-                    downloadLink.remove();
+                    pendingIndividualDownloads = manifest.files;
+                    pendingDownloadDescription = description;
+                    startIndividualDownloads.textContent =
+                        `Start ${manifest.files.length} download${manifest.files.length === 1 ? "" : "s"}`;
+                    startIndividualDownloads.hidden = false;
+                    cancelIndividualDownloads.hidden = false;
                     updateDirectoryDownloadStatus(
-                        `Download started for “${downloadName}”.`,
-                        5000
+                        `Found ${manifest.files.length} file${manifest.files.length === 1 ? "" : "s"} ` +
+                        `in ${description}. Downloads are separate; folder structure is not preserved. ` +
+                        "Your browser may ask permission for multiple downloads."
                     );
                 } catch (error) {
-                    const message = error instanceof Error ? error.message : "The ZIP download failed.";
+                    const message = error instanceof Error
+                        ? error.message
+                        : "The downloads could not be prepared.";
                     updateDirectoryDownloadStatus(message, 7000);
-                } finally {
-                    activeDirectoryDownload = false;
-                    zipDownloadButtons.forEach((downloadButton) => {
-                        downloadButton.disabled = false;
-                        if (!downloadButton.classList.contains("directory-download-button")) {
-                            downloadButton.textContent = "Download ZIP";
-                        }
-                    });
+                    resetBatchDownloadControls();
                 }
             }
 
-            directoryDownloadButtons.forEach((button) => {
+            document.querySelectorAll(".directory-download-button").forEach((button) => {
                 button.addEventListener("click", () => {
-                    startZipDownload(
+                    prepareIndividualDownloads(
                         button,
                         [button.dataset.entryPath],
                         `“${button.dataset.entryName}”`
                     );
                 });
+            });
+
+            startIndividualDownloads.addEventListener("click", () => {
+                if (!pendingIndividualDownloads || !activeDirectoryDownload) {
+                    return;
+                }
+
+                const files = pendingIndividualDownloads;
+                const description = pendingDownloadDescription;
+                files.forEach((file) => {
+                    const downloadLink = document.createElement("a");
+                    downloadLink.href = file.url;
+                    downloadLink.download = file.name;
+                    downloadLink.hidden = true;
+                    document.body.append(downloadLink);
+                    downloadLink.click();
+                    downloadLink.remove();
+                });
+                resetBatchDownloadControls();
+                updateDirectoryDownloadStatus(
+                    `Requested ${files.length} individual download${files.length === 1 ? "" : "s"} ` +
+                    `for ${description}. Allow multiple downloads if your browser prompts.`,
+                    8000
+                );
+            });
+
+            cancelIndividualDownloads.addEventListener("click", () => {
+                resetBatchDownloadControls();
+                updateDirectoryDownloadStatus("Download request canceled.", 5000);
             });
 
             function updateItemSelection() {
@@ -1613,7 +1625,7 @@
                     return;
                 }
                 const count = selectedItems.length;
-                startZipDownload(
+                prepareIndividualDownloads(
                     downloadSelected,
                     selectedItems.map((checkbox) => checkbox.value),
                     `${count} selected item${count === 1 ? "" : "s"}`
