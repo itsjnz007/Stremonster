@@ -666,6 +666,7 @@
             color: #b3261e;
         }
 
+        .entry-action.icon-action.danger { border-color: transparent; }
         .entry-action.danger:hover { background: #fce8e6; }
         .inline-action-form { margin: 0; }
 
@@ -843,6 +844,27 @@
             .entry-action { padding: 0 8px; }
             .file-table th, .file-table td { padding-right: 10px; padding-left: 10px; }
             .file-table th:first-child, .file-table td:first-child { padding-left: 14px; }
+            .file-table {
+                min-width: 0;
+                table-layout: fixed;
+            }
+            .table-scroll { overflow-x: visible; }
+            .file-table .selection-cell { width: 40px; }
+            .file-table th:nth-child(4), .file-table td:nth-child(4) { width: 64px; }
+            .file-table th:nth-child(5), .file-table td:nth-child(5) { width: 64px; }
+            .file-name { flex-wrap: wrap; gap: 4px 8px; }
+            .file-name a {
+                flex: 1 1 100%;
+                min-width: 0;
+                overflow-wrap: anywhere;
+                white-space: normal;
+            }
+            .actions-cell { white-space: normal; }
+            .entry-actions {
+                align-items: flex-end;
+                flex-direction: column;
+                gap: 4px;
+            }
             .hide-small { display: none; }
             .floating-actions {
                 right: var(--mobile-actions-right, 16px);
@@ -1001,7 +1023,9 @@
                     </a>
                 {% endfor %}
             </nav>
-            <p class="sidebar-note">Lock a folder when you're finished. Home locks all folders.</p>
+            {% if view_mode == "browser" %}
+                <p class="sidebar-note">To lock this root folder, open + and choose Lock folder.</p>
+            {% endif %}
         </aside>
 
         <main>
@@ -1168,7 +1192,7 @@
                 </header>
 
                 <h1 class="page-heading">{{ current_path.split('/')[-1] }}</h1>
-                <p class="page-subtitle">Browse and manage files here. Returning to Home locks all root folders.</p>
+                <p class="page-subtitle">Browse and manage files here.</p>
                 <p id="directory-download-status" class="download-status" role="status" aria-live="polite" hidden></p>
                 <div class="download-status-actions">
                     <button id="start-individual-downloads" class="entry-action" type="button" hidden></button>
@@ -1997,7 +2021,15 @@
             if (visualViewport) {
                 const syncMobileNavigation = () => {
                     const rootStyle = document.documentElement.style;
-                    if (visualViewport.scale <= 1.01) {
+                    const viewportRight = visualViewport.offsetLeft + visualViewport.width;
+                    const viewportBottom = visualViewport.offsetTop + visualViewport.height;
+                    const layoutViewportMatches = (
+                        Math.abs(visualViewport.offsetLeft) <= 1 &&
+                        Math.abs(visualViewport.offsetTop) <= 1 &&
+                        Math.abs(window.innerWidth - visualViewport.width) <= 1 &&
+                        Math.abs(window.innerHeight - visualViewport.height) <= 1
+                    );
+                    if (layoutViewportMatches) {
                         rootStyle.removeProperty("--mobile-nav-left");
                         rootStyle.removeProperty("--mobile-nav-width");
                         rootStyle.removeProperty("--mobile-nav-bottom");
@@ -2005,8 +2037,6 @@
                         return;
                     }
 
-                    const viewportBottom = visualViewport.offsetTop + visualViewport.height;
-                    const viewportRight = visualViewport.offsetLeft + visualViewport.width;
                     const bottomOffset = Math.max(
                         0,
                         window.innerHeight - viewportBottom,

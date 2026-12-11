@@ -884,7 +884,6 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         abort(404)
 
     if target == root:
-        _lock_root()
         error = None
         status = 200
         if request.method == "POST":
