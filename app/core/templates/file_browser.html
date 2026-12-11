@@ -10,8 +10,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="mobile-web-app-capable" content="yes">
     <link rel="manifest" href="{{ url_for('file_browser.file_browser_manifest') }}">
-    <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('file_browser.file_browser_icon', size=192) }}">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('file_browser.file_browser_icon', size=180) }}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('file_browser.file_browser_icon', size=192, v=2) }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('file_browser.file_browser_icon', size=180, v=2) }}">
     <title>{% if view_mode == "landing" %}Home{% elif view_mode == "unlock" %}{{ current_root }}{% else %}{{ current_path.split('/')[-1] if current_path else "Home" }}{% endif %} · Stremonster</title>
     <script>
         (() => {

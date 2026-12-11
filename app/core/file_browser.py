@@ -711,13 +711,13 @@ def file_browser_manifest() -> Response:
         "theme_color": "#1a73e8",
         "icons": [
             {
-                "src": url_for(".file_browser_icon", size=192),
+                "src": url_for(".file_browser_icon", size=192, v=2),
                 "sizes": "192x192",
                 "type": "image/png",
                 "purpose": "any",
             },
             {
-                "src": url_for(".file_browser_icon", size=512),
+                "src": url_for(".file_browser_icon", size=512, v=2),
                 "sizes": "512x512",
                 "type": "image/png",
                 "purpose": "any maskable",
@@ -725,7 +725,7 @@ def file_browser_manifest() -> Response:
         ],
     })
     response.mimetype = "application/manifest+json"
-    response.headers["Cache-Control"] = "public, max-age=3600"
+    response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
     return response
 
 
