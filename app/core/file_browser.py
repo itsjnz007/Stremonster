@@ -50,7 +50,7 @@ def register_file_browser(app: Flask) -> None:
     app.secret_key = FILE_BROWSER_SESSION_SECRET
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=12)
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=30)
     app.register_blueprint(file_browser_blueprint)
 
 
