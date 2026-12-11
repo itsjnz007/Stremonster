@@ -1645,6 +1645,43 @@
         </script>
     {% elif view_mode == 'browser' %}
         <script>
+            {% if root_is_protected %}
+                const rootSessionStatusUrl = {{ url_for("file_browser.file_browser_root_session_status", root_name=current_root)|tojson }};
+                const rootUnlockUrl = {{ url_for("file_browser.browse_files", relative_path=current_root)|tojson }};
+                let rootSessionCheckPending = false;
+
+                async function checkRootSession() {
+                    if (rootSessionCheckPending) {
+                        return;
+                    }
+                    rootSessionCheckPending = true;
+                    try {
+                        const response = await fetch(rootSessionStatusUrl, {
+                            credentials: "same-origin",
+                            cache: "no-store",
+                        });
+                        if (response.status === 401) {
+                            window.location.replace(rootUnlockUrl);
+                            return;
+                        }
+                        if (!response.ok) {
+                            throw new Error(`Root session check failed (${response.status}).`);
+                        }
+                    } catch (error) {
+                        console.error("Could not verify the root-folder session.", error);
+                    } finally {
+                        rootSessionCheckPending = false;
+                    }
+                }
+
+                window.setInterval(checkRootSession, 5000);
+                window.addEventListener("focus", checkRootSession);
+                document.addEventListener("visibilitychange", () => {
+                    if (!document.hidden) {
+                        checkRootSession();
+                    }
+                });
+            {% endif %}
             const fileInput = document.getElementById("file");
             const selectedFilesPreview = document.getElementById("selected-files-preview");
             const selectedFileCount = document.getElementById("selected-file-count");

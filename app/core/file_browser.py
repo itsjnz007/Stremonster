@@ -29,6 +29,7 @@ from flask import (
     session,
     url_for,
 )
+from flask.sessions import SecureCookieSessionInterface, SessionMixin
 from flask.wrappers import Response
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
@@ -46,7 +47,15 @@ logger = Logger("server")
 file_browser_blueprint = Blueprint("file_browser", __name__)
 
 
+class _FileBrowserSessionInterface(SecureCookieSessionInterface):
+    def should_set_cookie(self, app: Flask, session: SessionMixin) -> bool:
+        if request.endpoint == "file_browser.file_browser_root_session_status":
+            return session.modified
+        return super().should_set_cookie(app, session)
+
+
 def register_file_browser(app: Flask) -> None:
+    app.session_interface = _FileBrowserSessionInterface()
     app.secret_key = FILE_BROWSER_SESSION_SECRET
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -381,6 +390,24 @@ def _lock_root(root_name: str | None = None) -> None:
         session["file_browser_authorized_roots"] = authorized_roots
     else:
         session.pop("file_browser_authorized_roots", None)
+
+
+@file_browser_blueprint.route(
+    "/file-browser-root-session/<root_name>",
+    methods=["GET"],
+)
+def file_browser_root_session_status(root_name: str) -> Response:
+    root_passcode_hash = _get_root_passcode_hash(root_name)
+    if root_passcode_hash is None:
+        abort(404)
+
+    authorized = (
+        _is_root_unprotected(root_passcode_hash)
+        or _is_root_authorized(root_name)
+    )
+    response = Response(status=204 if authorized else 401)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _collect_file_browser_download_files(selected_paths: list[Path]) -> list[Path]:
@@ -1246,6 +1273,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         error=error,
         admin_configured=bool(FILE_BROWSER_ADMIN_PASSCODE),
         session_configured=bool(FILE_BROWSER_SESSION_SECRET),
+        root_is_protected=not _is_root_unprotected(root_passcode_hash),
     ), status
 
 
