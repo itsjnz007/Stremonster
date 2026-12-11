@@ -1223,19 +1223,14 @@
                             </svg>
                             <span class="nav-label">{{ root_directory.name }}</span>
                         </span>
-                        <span class="root-nav-status" title="{{ 'Passcode protected' if root_directory.is_protected else 'No passcode' }}" aria-label="{{ 'Passcode protected' if root_directory.is_protected else 'No passcode' }}">
-                            {% if root_directory.is_protected %}
+                        {% if root_directory.is_protected %}
+                            <span class="root-nav-status" title="Protected" aria-label="Protected">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                     <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
                                     <path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                                 </svg>
-                            {% else %}
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
-                                    <path d="M8.5 10V7a3.5 3.5 0 0 1 6.7-1.4M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                                </svg>
-                            {% endif %}
-                        </span>
+                            </span>
+                        {% endif %}
                     </a>
                 {% endfor %}
             </nav>
@@ -1282,13 +1277,9 @@
                                                         <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
                                                         <path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                                                     </svg>
-                                                    <span>Passcode protected</span>
+                                                    <span>Protected</span>
                                                 {% else %}
-                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                                        <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
-                                                        <path d="M8.5 10V7a3.5 3.5 0 0 1 6.7-1.4M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                                                    </svg>
-                                                    <span>No passcode</span>
+                                                    <span>Open</span>
                                                 {% endif %}
                                             </span>
                                         </a>
