@@ -645,6 +645,12 @@
             background: #fff;
         }
 
+        .file-card.file-drop-active {
+            outline: 2px dashed #1a73e8;
+            outline-offset: -7px;
+            background: #f8fbff;
+        }
+
         .card-heading {
             display: flex;
             align-items: center;
@@ -1243,6 +1249,11 @@
             border-color: #34373d;
             background: #202226;
             color: #e8eaed;
+        }
+
+        html[data-theme="dark"] .file-card.file-drop-active {
+            outline-color: #8ab4f8;
+            background: #202b3c;
         }
 
         html[data-theme="dark"] .root-storage-copy { color: #aeb4bd; }
@@ -2153,6 +2164,7 @@
                 });
             {% endif %}
             const fileInput = document.getElementById("file");
+            const fileDropTarget = document.querySelector('.file-card[aria-label="Files"]');
             const selectedFilesPreview = document.getElementById("selected-files-preview");
             const selectedFileCount = document.getElementById("selected-file-count");
             const selectedFileList = document.getElementById("selected-file-list");
@@ -2192,6 +2204,7 @@
             let pendingIndividualDownloads = null;
             let pendingDownloadDescription = "";
             let directoryDownloadStatusTimeout;
+            let fileDragDepth = 0;
 
             window.addEventListener("beforeunload", (event) => {
                 if (!uploadInProgress) {
@@ -2200,6 +2213,57 @@
                 event.preventDefault();
                 event.returnValue = "";
             });
+
+            function hasDraggedFiles(dataTransfer) {
+                return Array.from(dataTransfer?.types ?? []).includes("Files");
+            }
+
+            if (fileDropTarget) {
+                fileDropTarget.addEventListener("dragenter", (event) => {
+                    if (!hasDraggedFiles(event.dataTransfer)) {
+                        return;
+                    }
+                    event.preventDefault();
+                    fileDragDepth += 1;
+                    if (!uploadInProgress) {
+                        fileDropTarget.classList.add("file-drop-active");
+                    }
+                });
+                fileDropTarget.addEventListener("dragover", (event) => {
+                    if (!hasDraggedFiles(event.dataTransfer)) {
+                        return;
+                    }
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = uploadInProgress ? "none" : "copy";
+                });
+                fileDropTarget.addEventListener("dragleave", (event) => {
+                    if (!hasDraggedFiles(event.dataTransfer)) {
+                        return;
+                    }
+                    fileDragDepth = Math.max(fileDragDepth - 1, 0);
+                    if (fileDragDepth === 0) {
+                        fileDropTarget.classList.remove("file-drop-active");
+                    }
+                });
+                fileDropTarget.addEventListener("drop", (event) => {
+                    if (!hasDraggedFiles(event.dataTransfer)) {
+                        return;
+                    }
+                    event.preventDefault();
+                    fileDragDepth = 0;
+                    fileDropTarget.classList.remove("file-drop-active");
+                    if (uploadInProgress || !event.dataTransfer.files.length) {
+                        return;
+                    }
+
+                    const transfer = new DataTransfer();
+                    Array.from(event.dataTransfer.files).forEach((file) => {
+                        transfer.items.add(file);
+                    });
+                    fileInput.files = transfer.files;
+                    uploadForm.requestSubmit();
+                });
+            }
 
             function updateDirectoryDownloadStatus(message, dismissAfterMilliseconds = 0) {
                 window.clearTimeout(directoryDownloadStatusTimeout);
@@ -2321,7 +2385,9 @@
                 cancelActiveUpload.hidden = false;
                 cancelActiveUpload.disabled = false;
                 cancelActiveUpload.textContent = "Cancel upload";
-                uploadDialogElement.close();
+                if (uploadDialogElement.open) {
+                    uploadDialogElement.close();
+                }
 
                 const updateUploadProgress = (currentFileBytes) => {
                     const uploadedBytes = completedBytes + currentFileBytes;
