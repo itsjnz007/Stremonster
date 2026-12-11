@@ -1016,7 +1016,7 @@
                                 <small class="field-help">Enter the .env value without its surrounding quotes.</small>
                             </label>
                             <div class="rename-form-actions">
-                                <button class="secondary-button" type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+                                <button id="cancel-create-root" class="secondary-button" type="button">Cancel</button>
                                 <button class="upload-button" type="submit">Create root folder</button>
                             </div>
                         </form>
@@ -1273,7 +1273,7 @@
                             <ul id="selected-file-list" class="selected-file-list"></ul>
                         </div>
                         <div class="rename-form-actions">
-                            <button class="secondary-button" type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+                            <button id="cancel-upload" class="secondary-button" type="button">Cancel</button>
                             <button class="upload-button" type="submit">Upload</button>
                         </div>
                     </form>
@@ -1286,7 +1286,7 @@
                         <label for="folder-name">Folder name</label>
                         <input id="folder-name" class="folder-name-input" name="folder_name" maxlength="100" required autocomplete="off">
                         <div class="rename-form-actions">
-                            <button class="secondary-button" type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+                            <button id="cancel-create-folder" class="secondary-button" type="button">Cancel</button>
                             <button class="upload-button" type="submit">Create folder</button>
                         </div>
                     </form>
@@ -1382,10 +1382,19 @@
                     setFloatingMenuOpen(false);
                     createRootDialog.showModal();
                 });
+                document.getElementById("cancel-create-root")?.addEventListener("click", () => {
+                    createRootDialog.close();
+                });
             }
 
             const uploadDialog = document.getElementById("upload-dialog");
             const folderDialog = document.getElementById("folder-dialog");
+            document.getElementById("cancel-upload")?.addEventListener("click", () => {
+                uploadDialog.close();
+            });
+            document.getElementById("cancel-create-folder")?.addEventListener("click", () => {
+                folderDialog.close();
+            });
             document.getElementById("open-upload")?.addEventListener("click", () => {
                 setFloatingMenuOpen(false);
                 uploadDialog.showModal();
