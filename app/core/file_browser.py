@@ -1,6 +1,9 @@
 import errno
 import hmac
+import json
 import os
+import re
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -50,7 +53,11 @@ def register_file_browser(app: Flask) -> None:
 
 
 FILE_BROWSER_PASSCODE_HASH_FILENAME = ".file-browser-passcode"
+FILE_BROWSER_UPLOAD_STAGING_DIRECTORY = ".file-browser-upload-staging"
 _LEGACY_FILE_BROWSER_DB_PATH = Path(CACHE_DIR).resolve() / "file_browser.sqlite3"
+_FILE_BROWSER_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
+_FILE_BROWSER_UPLOAD_SESSION_TTL = 24 * 60 * 60
+_FILE_BROWSER_UPLOAD_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 class FileBrowserEntry(TypedDict):
@@ -65,6 +72,13 @@ class FileBrowserRoot(TypedDict):
     path: str
 
 
+class FileBrowserUploadSession(TypedDict):
+    root_name: str
+    relative_directory: str
+    filename: str
+    size: int
+
+
 _file_browser_lockouts: dict[str, tuple[float, int]] = {}
 _file_browser_lockouts_lock = Lock()
 _legacy_file_browser_migration_lock = Lock()
@@ -77,6 +91,11 @@ def _resolve_file_browser_path(relative_path: str) -> tuple[Path, Path]:
     target = (root / relative_path).resolve()
     if target != root and root not in target.parents:
         abort(404)
+    if (
+        target != root
+        and FILE_BROWSER_UPLOAD_STAGING_DIRECTORY in target.relative_to(root).parts
+    ):
+        abort(404)
     return root, target
 
 
@@ -87,6 +106,7 @@ def _list_file_browser_roots() -> list[FileBrowserRoot]:
         if (
             directory.is_symlink()
             or not directory.is_dir()
+            or directory.name == FILE_BROWSER_UPLOAD_STAGING_DIRECTORY
             or _get_root_passcode_hash(directory.name) is None
         ):
             continue
@@ -175,6 +195,7 @@ def _is_valid_entry_name(name: str) -> bool:
         name
         and name not in {".", ".."}
         and name != FILE_BROWSER_PASSCODE_HASH_FILENAME
+        and name != FILE_BROWSER_UPLOAD_STAGING_DIRECTORY
         and "/" not in name
         and "\\" not in name
         and not any(ord(character) < 32 or ord(character) == 127 for character in name)
@@ -371,6 +392,307 @@ def _collect_file_browser_download_files(selected_paths: list[Path]) -> list[Pat
         ):
             files.append(selected_path)
     return files
+
+
+def _file_browser_upload_staging_root() -> Path:
+    return FILE_BROWSER_ROOT / FILE_BROWSER_UPLOAD_STAGING_DIRECTORY
+
+
+def _remove_file_browser_upload_session(upload_id: str) -> None:
+    if _FILE_BROWSER_UPLOAD_ID_PATTERN.fullmatch(upload_id) is None:
+        return
+    session_directory = _file_browser_upload_staging_root() / upload_id
+    if session_directory.is_symlink():
+        session_directory.unlink()
+    elif session_directory.is_dir():
+        shutil.rmtree(session_directory)
+
+
+def _cleanup_expired_file_browser_upload_sessions() -> None:
+    staging_root = _file_browser_upload_staging_root()
+    if not staging_root.exists():
+        return
+    if staging_root.is_symlink() or not staging_root.is_dir():
+        raise RuntimeError("The file-browser upload staging path is invalid.")
+
+    expired_before = time.time() - _FILE_BROWSER_UPLOAD_SESSION_TTL
+    for session_directory in staging_root.iterdir():
+        if (
+            session_directory.is_symlink()
+            or not session_directory.is_dir()
+            or session_directory.stat().st_mtime >= expired_before
+        ):
+            continue
+        _remove_file_browser_upload_session(session_directory.name)
+
+
+def _load_file_browser_upload_session(
+    upload_id: str,
+) -> tuple[Path, FileBrowserUploadSession]:
+    if _FILE_BROWSER_UPLOAD_ID_PATTERN.fullmatch(upload_id) is None:
+        abort(404)
+
+    session_directory = _file_browser_upload_staging_root() / upload_id
+    metadata_file = session_directory / "metadata.json"
+    payload_file = session_directory / "payload.part"
+    if (
+        session_directory.is_symlink()
+        or not session_directory.is_dir()
+        or metadata_file.is_symlink()
+        or not metadata_file.is_file()
+        or payload_file.is_symlink()
+        or not payload_file.is_file()
+    ):
+        abort(404)
+
+    try:
+        metadata: object = json.loads(metadata_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        abort(404)
+    if not isinstance(metadata, dict):
+        abort(404)
+    metadata_values = cast(dict[str, object], metadata)
+
+    root_name = metadata_values.get("root_name")
+    relative_directory = metadata_values.get("relative_directory")
+    filename = metadata_values.get("filename")
+    size = metadata_values.get("size")
+    if (
+        not isinstance(root_name, str)
+        or not _is_valid_folder_name(root_name)
+        or not isinstance(relative_directory, str)
+        or not isinstance(filename, str)
+        or not _is_valid_entry_name(filename)
+        or not isinstance(size, int)
+        or isinstance(size, bool)
+        or size < 0
+    ):
+        abort(404)
+    if time.time() - session_directory.stat().st_mtime > _FILE_BROWSER_UPLOAD_SESSION_TTL:
+        _remove_file_browser_upload_session(upload_id)
+        abort(404)
+
+    upload_session: FileBrowserUploadSession = {
+        "root_name": root_name,
+        "relative_directory": relative_directory,
+        "filename": filename,
+        "size": size,
+    }
+    return session_directory, upload_session
+
+
+def _authorize_file_browser_upload_session(
+    upload_session: FileBrowserUploadSession,
+) -> Path:
+    root, target = _resolve_file_browser_path(upload_session["relative_directory"])
+    relative_target = target.relative_to(root)
+    if (
+        target == root
+        or not target.is_dir()
+        or not relative_target.parts
+        or relative_target.parts[0] != upload_session["root_name"]
+        or (root / upload_session["relative_directory"]).is_symlink()
+        or _get_root_passcode_hash(upload_session["root_name"]) is None
+    ):
+        abort(404)
+    if not _is_root_authorized(upload_session["root_name"]):
+        abort(403)
+    return target
+
+
+def _upload_error_response(message: str, status: int) -> Response:
+    response = jsonify({"error": message})
+    response.status_code = status
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@file_browser_blueprint.route("/file-browser-upload-sessions", methods=["POST"])
+def create_file_browser_upload_session() -> tuple[Response, int] | Response:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _upload_error_response("Invalid upload request.", 400)
+    upload_details = cast(dict[str, object], data)
+
+    relative_directory = upload_details.get("path")
+    requested_filename = upload_details.get("filename")
+    size = upload_details.get("size")
+    if (
+        not isinstance(relative_directory, str)
+        or not isinstance(requested_filename, str)
+        or not isinstance(size, int)
+        or isinstance(size, bool)
+        or size < 0
+    ):
+        return _upload_error_response("Invalid upload details.", 400)
+
+    filename = secure_filename(requested_filename)
+    if not filename or not _is_valid_entry_name(filename):
+        return _upload_error_response("The selected file has no valid filename.", 400)
+
+    root, target = _resolve_file_browser_path(relative_directory)
+    relative_target = target.relative_to(root)
+    if (
+        target == root
+        or not target.is_dir()
+        or not relative_target.parts
+        or (root / relative_directory).is_symlink()
+    ):
+        abort(404)
+
+    root_name = relative_target.parts[0]
+    if _get_root_passcode_hash(root_name) is None:
+        abort(404)
+    if not _is_root_authorized(root_name):
+        abort(403)
+
+    destination = target / filename
+    if destination.exists() or destination.is_symlink():
+        return _upload_error_response(f"{filename} already exists.", 409)
+
+    _cleanup_expired_file_browser_upload_sessions()
+    staging_root = _file_browser_upload_staging_root()
+    staging_root.mkdir(parents=True, exist_ok=True)
+    if staging_root.is_symlink() or not staging_root.is_dir():
+        raise RuntimeError("The file-browser upload staging path is invalid.")
+
+    upload_id = secrets.token_urlsafe(32)
+    session_directory = staging_root / upload_id
+    session_directory.mkdir(mode=0o700)
+    upload_session: FileBrowserUploadSession = {
+        "root_name": root_name,
+        "relative_directory": relative_target.as_posix(),
+        "filename": filename,
+        "size": size,
+    }
+    try:
+        metadata_descriptor = os.open(
+            session_directory / "metadata.json",
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
+        )
+        with os.fdopen(metadata_descriptor, "w", encoding="utf-8") as metadata_file:
+            json.dump(upload_session, metadata_file)
+        payload_descriptor = os.open(
+            session_directory / "payload.part",
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o644,
+        )
+        os.close(payload_descriptor)
+    except OSError:
+        _remove_file_browser_upload_session(upload_id)
+        raise
+
+    response = jsonify({
+        "upload_id": upload_id,
+        "chunk_size": _FILE_BROWSER_UPLOAD_CHUNK_SIZE,
+        "chunk_url": url_for(".file_browser_upload_chunk", upload_id=upload_id),
+        "cancel_url": url_for(".cancel_file_browser_upload", upload_id=upload_id),
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response, 201
+
+
+@file_browser_blueprint.route(
+    "/file-browser-upload-sessions/<upload_id>/chunk",
+    methods=["PUT"],
+)
+def file_browser_upload_chunk(upload_id: str) -> Response:
+    session_directory, upload_session = _load_file_browser_upload_session(upload_id)
+    target = _authorize_file_browser_upload_session(upload_session)
+    destination = target / upload_session["filename"]
+    if destination.exists() or destination.is_symlink():
+        _remove_file_browser_upload_session(upload_id)
+        return _upload_error_response(
+            f"{upload_session['filename']} already exists.",
+            409,
+        )
+
+    try:
+        offset = int(request.headers.get("Upload-Offset", ""))
+    except ValueError:
+        return _upload_error_response("Invalid upload offset.", 400)
+
+    payload_file = session_directory / "payload.part"
+    current_size = payload_file.stat().st_size
+    if offset != current_size:
+        response = _upload_error_response("Upload chunk is out of order.", 409)
+        response.headers["Upload-Offset"] = str(current_size)
+        return response
+
+    content_length = request.content_length
+    if content_length is None and upload_session["size"] == 0 and offset == 0:
+        content_length = 0
+    if content_length is None or content_length < 0:
+        return _upload_error_response("Upload chunk size is missing.", 411)
+    if content_length > _FILE_BROWSER_UPLOAD_CHUNK_SIZE:
+        return _upload_error_response("Upload chunk is too large.", 413)
+    if offset + content_length > upload_session["size"]:
+        return _upload_error_response("Upload chunk exceeds the declared file size.", 400)
+    if content_length == 0 and upload_session["size"] != 0:
+        return _upload_error_response("Upload chunk is empty.", 400)
+
+    payload = request.get_data(cache=False)
+    if len(payload) != content_length:
+        return _upload_error_response("Upload chunk size did not match its request.", 400)
+    with payload_file.open("ab") as output:
+        output.write(payload)
+    os.utime(session_directory, None)
+
+    uploaded_size = offset + len(payload)
+    if uploaded_size < upload_session["size"]:
+        response = jsonify({"uploaded_bytes": uploaded_size, "complete": False})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    try:
+        os.link(payload_file, destination)
+    except FileExistsError:
+        _remove_file_browser_upload_session(upload_id)
+        return _upload_error_response(
+            f"{upload_session['filename']} already exists.",
+            409,
+        )
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        try:
+            output = destination.open("xb")
+        except FileExistsError:
+            _remove_file_browser_upload_session(upload_id)
+            return _upload_error_response(
+                f"{upload_session['filename']} already exists.",
+                409,
+            )
+        try:
+            with output, payload_file.open("rb") as source:
+                shutil.copyfileobj(source, output, length=1024 * 1024)
+        except OSError:
+            destination.unlink(missing_ok=True)
+            raise
+
+    _remove_file_browser_upload_session(upload_id)
+    response = jsonify({
+        "uploaded_bytes": uploaded_size,
+        "complete": True,
+        "uploaded_count": 1,
+    })
+    response.status_code = 201
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@file_browser_blueprint.route(
+    "/file-browser-upload-sessions/<upload_id>",
+    methods=["DELETE"],
+)
+def cancel_file_browser_upload(upload_id: str) -> Response:
+    _, upload_session = _load_file_browser_upload_session(upload_id)
+    _authorize_file_browser_upload_session(upload_session)
+    _remove_file_browser_upload_session(upload_id)
+    response = jsonify({"cancelled": True})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @file_browser_blueprint.route("/file-browser-download-manifests", methods=["POST"])

@@ -1466,6 +1466,7 @@
             const cancelRename = document.getElementById("cancel-rename");
             const uploadForm = document.getElementById("upload-form");
             const uploadSubmit = document.getElementById("upload-submit");
+            const uploadSessionUrl = {{ url_for("file_browser.create_file_browser_upload_session")|tojson }};
             const openUpload = document.getElementById("open-upload");
             const uploadDialogElement = document.getElementById("upload-dialog");
             const directoryDownloadStatus = document.getElementById("directory-download-status");
@@ -1503,13 +1504,55 @@
                 }
             }
 
-            uploadForm.addEventListener("submit", (event) => {
+            function parseUploadResponse(responseText) {
+                try {
+                    return JSON.parse(responseText);
+                } catch {
+                    return {};
+                }
+            }
+
+            function sendUploadChunk(url, chunk, offset, onProgress) {
+                return new Promise((resolve, reject) => {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open("PUT", url);
+                    xhr.setRequestHeader("Upload-Offset", String(offset));
+                    xhr.upload.addEventListener("progress", (progressEvent) => {
+                        if (progressEvent.lengthComputable) {
+                            onProgress(offset + progressEvent.loaded);
+                        }
+                    });
+                    xhr.addEventListener("load", () => {
+                        const result = parseUploadResponse(xhr.responseText);
+                        if (xhr.status >= 200 && xhr.status < 300) {
+                            resolve(result);
+                            return;
+                        }
+                        reject(new Error(
+                            typeof result.error === "string"
+                                ? result.error
+                                : `Upload failed (HTTP ${xhr.status}).`
+                        ));
+                    });
+                    xhr.addEventListener("error", () => {
+                        reject(new Error("Upload failed because of a network error."));
+                    });
+                    xhr.send(chunk);
+                });
+            }
+
+            uploadForm.addEventListener("submit", async (event) => {
                 event.preventDefault();
                 if (uploadInProgress) {
                     return;
                 }
 
-                const fileCount = fileInput.files.length;
+                const files = Array.from(fileInput.files);
+                const fileCount = files.length;
+                const totalBytes = files.reduce((total, file) => total + file.size, 0);
+                let completedBytes = 0;
+                let completedFiles = 0;
+                let uploadedCount = 0;
                 uploadInProgress = true;
                 uploadSubmit.disabled = true;
                 openUpload.disabled = true;
@@ -1518,64 +1561,100 @@
                     `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}… 0%`
                 );
 
-                const xhr = new XMLHttpRequest();
-                xhr.open(
-                    "POST",
-                    uploadForm.getAttribute("action") || window.location.href
-                );
-                xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
-                xhr.upload.addEventListener("progress", (progressEvent) => {
-                    if (progressEvent.lengthComputable) {
-                        const percentage = Math.floor(
-                            progressEvent.loaded * 100 / progressEvent.total
-                        );
-                        updateDirectoryDownloadStatus(
-                            `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}… ${percentage}%`
-                        );
-                    }
-                });
-                xhr.addEventListener("load", () => {
-                    let result = {};
-                    try {
-                        result = JSON.parse(xhr.responseText);
-                    } catch {
-                        result = {};
+                const updateUploadProgress = (currentFileBytes) => {
+                    const percentage = totalBytes > 0
+                        ? Math.floor((completedBytes + currentFileBytes) * 100 / totalBytes)
+                        : Math.floor(completedFiles * 100 / fileCount);
+                    updateDirectoryDownloadStatus(
+                        `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}… ${percentage}%`
+                    );
+                };
+
+                try {
+                    for (const file of files) {
+                        const sessionResponse = await fetch(uploadSessionUrl, {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "X-Requested-With": "XMLHttpRequest"
+                            },
+                            body: JSON.stringify({
+                                path: {{ current_path|tojson }},
+                                filename: file.name,
+                                size: file.size
+                            })
+                        });
+                        const uploadSession = await sessionResponse.json().catch(() => ({}));
+                        if (!sessionResponse.ok) {
+                            throw new Error(
+                                typeof uploadSession.error === "string"
+                                    ? uploadSession.error
+                                    : `Upload failed (HTTP ${sessionResponse.status}).`
+                            );
+                        }
+
+                        const chunkSize = Number(uploadSession.chunk_size);
+                        if (
+                            typeof uploadSession.chunk_url !== "string"
+                            || typeof uploadSession.cancel_url !== "string"
+                            || !Number.isInteger(chunkSize)
+                            || chunkSize <= 0
+                        ) {
+                            throw new Error("The server returned invalid upload details.");
+                        }
+
+                        let offset = 0;
+                        try {
+                            do {
+                                const end = Math.min(offset + chunkSize, file.size);
+                                const result = await sendUploadChunk(
+                                    uploadSession.chunk_url,
+                                    file.slice(offset, end),
+                                    offset,
+                                    updateUploadProgress
+                                );
+                                if (result.complete) {
+                                    uploadedCount += 1;
+                                    completedBytes += file.size;
+                                    completedFiles += 1;
+                                    updateUploadProgress(0);
+                                    break;
+                                }
+                                if (end === file.size) {
+                                    throw new Error("The server did not complete the upload.");
+                                }
+                                offset = end;
+                            } while (offset < file.size);
+                        } catch (error) {
+                            await fetch(uploadSession.cancel_url, { method: "DELETE" })
+                                .catch(() => {});
+                            throw error;
+                        }
                     }
 
-                    if (xhr.status >= 200 && xhr.status < 300) {
-                        const uploadedCount = Number.isInteger(result.uploaded_count)
-                            ? result.uploaded_count
-                            : fileCount;
-                        updateDirectoryDownloadStatus(
-                            `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"}. Refreshing…`,
-                            5000
-                        );
-                        window.setTimeout(() => window.location.reload(), 1000);
-                        return;
-                    }
-
-                    const message = typeof result.error === "string"
-                        ? result.error
-                        : `Upload failed (HTTP ${xhr.status}).`;
-                    const hasPartialSuccess = Number(result.uploaded_count) > 0;
-                    updateDirectoryDownloadStatus(message, 7000);
+                    updateDirectoryDownloadStatus(
+                        `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"}. Refreshing…`,
+                        5000
+                    );
+                    window.setTimeout(() => window.location.reload(), 1000);
+                } catch (error) {
+                    const message = error instanceof Error
+                        ? error.message
+                        : "Upload failed because of an unexpected error.";
+                    const hasPartialSuccess = uploadedCount > 0;
+                    updateDirectoryDownloadStatus(
+                        hasPartialSuccess
+                            ? `Uploaded ${uploadedCount} file(s). ${message}`
+                            : message,
+                        7000
+                    );
                     uploadInProgress = hasPartialSuccess;
                     uploadSubmit.disabled = hasPartialSuccess;
                     openUpload.disabled = hasPartialSuccess;
                     if (hasPartialSuccess) {
                         window.setTimeout(() => window.location.reload(), 7000);
                     }
-                });
-                xhr.addEventListener("error", () => {
-                    uploadInProgress = false;
-                    uploadSubmit.disabled = false;
-                    openUpload.disabled = false;
-                    updateDirectoryDownloadStatus(
-                        "Upload failed because of a network error. Please try again.",
-                        7000
-                    );
-                });
-                xhr.send(new FormData(uploadForm));
+                }
             });
 
             function resetBatchDownloadControls() {

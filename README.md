@@ -59,5 +59,11 @@ for multiple downloads, and folder structure is not preserved. Selected items
 can also be deleted; all selected folders must be empty before a bulk delete
 can proceed. Root folders can be renamed or deleted from Home after entering
 their own or the admin passcode; only empty root folders can be deleted.
+Uploads use sequential 8 MiB chunks, so individual files can exceed the
+per-request body-size limit imposed by services such as Cloudflare. There is no
+configured total upload-size limit; available disk space and the hosting
+provider's connection limits still apply. Incomplete uploads are stored in a
+hidden staging directory and expire after 24 hours of inactivity; expired data
+is removed during subsequent upload activity.
 The Home page's Settings card includes a dark-mode preference saved in the
 browser's local storage and applied across file browser pages.
