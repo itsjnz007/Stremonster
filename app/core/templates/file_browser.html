@@ -1,4 +1,24 @@
 <!doctype html>
+{% macro root_storage_meter(used_bytes, limit_bytes) -%}
+    <div class="root-storage-meter">
+        {% if limit_bytes is not none %}
+            <progress value="{{ [used_bytes, limit_bytes]|min }}" max="{{ limit_bytes }}" aria-label="Root storage usage"></progress>
+            <span class="root-storage-copy">
+                {{ storage_size(used_bytes) }} of {{ storage_size(limit_bytes) }} used ·
+                {{ storage_size([limit_bytes - used_bytes, 0]|max) }} remaining
+            </span>
+        {% else %}
+            <span class="root-storage-copy">{{ storage_size(used_bytes) }} used · No limit</span>
+        {% endif %}
+    </div>
+{%- endmacro %}
+{% macro storage_size(size_bytes) -%}
+    {% if size_bytes >= 1000000000 %}
+        {{ "%.2f"|format(size_bytes / 1000000000) }} GB
+    {% else %}
+        {{ "%.1f"|format(size_bytes / 1000000) }} MB
+    {% endif %}
+{%- endmacro %}
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -238,20 +258,80 @@
         }
 
         .root-list-name {
-            flex: 1;
+            min-width: 0;
+            flex: 0 1 auto;
             overflow: hidden;
             color: #202124;
             text-overflow: ellipsis;
             white-space: nowrap;
         }
 
+        .root-list-summary {
+            display: grid;
+            min-width: 0;
+            flex: 1;
+            gap: 5px;
+        }
+
+        .root-list-heading {
+            display: flex;
+            min-width: 0;
+            align-items: center;
+            gap: 10px;
+        }
+
         .root-list-privacy {
             display: inline-flex;
+            flex-shrink: 0;
             align-items: center;
             gap: 5px;
             white-space: nowrap;
             color: #5f6368;
             font-size: 12px;
+        }
+
+        .root-storage-meter {
+            display: grid;
+            min-width: 0;
+            gap: 4px;
+        }
+
+        .root-storage-meter progress {
+            display: block;
+            width: 100%;
+            height: 6px;
+            overflow: hidden;
+            border: 0;
+            border-radius: 999px;
+            color: #1a73e8;
+            background: #e8eaed;
+            accent-color: #1a73e8;
+        }
+
+        .root-storage-meter progress::-webkit-progress-bar {
+            border-radius: 999px;
+            background: #e8eaed;
+        }
+
+        .root-storage-meter progress::-webkit-progress-value {
+            border-radius: 999px;
+            background: #1a73e8;
+        }
+
+        .root-storage-meter progress::-moz-progress-bar {
+            border-radius: 999px;
+            background: #1a73e8;
+        }
+
+        .root-storage-copy {
+            color: #5f6368;
+            font-size: 11px;
+            line-height: 1.35;
+        }
+
+        .current-root-storage {
+            width: min(460px, 100%);
+            margin: -8px 0 22px;
         }
 
         .root-list-actions { display: flex; gap: 4px; }
@@ -313,6 +393,23 @@
             border-color: #1a73e8;
             outline: 2px solid #d3e3fd;
         }
+
+        .root-create-form .root-no-limit-field {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .root-create-form .root-no-limit-field input {
+            width: 16px;
+            min-height: 16px;
+            height: 16px;
+            margin: 0;
+            padding: 0;
+            accent-color: #1a73e8;
+        }
+
+        .root-create-form .storage-limit-field[hidden] { display: none; }
 
         .secondary-button {
             min-height: 40px;
@@ -705,6 +802,36 @@
 
         .rename-dialog::backdrop { background: #20212466; }
 
+        .root-edit-dialog {
+            width: min(520px, calc(100vw - 32px));
+            max-height: calc(100vh - 32px);
+            overflow-y: auto;
+        }
+
+        .root-edit-dialog > h2 {
+            margin: 0;
+            padding: 24px 24px 0;
+            color: #202124;
+            font-size: 20px;
+            font-weight: 500;
+        }
+
+        .root-edit-dialog > h2 span { overflow-wrap: anywhere; }
+        .root-edit-form { border-top: 1px solid #e8eaed; }
+        .root-edit-form h3 { margin: 0; color: #3c4043; font-size: 15px; }
+        .root-edit-form .root-no-limit-field { display: flex; align-items: center; gap: 8px; }
+        .root-edit-form .root-no-limit-field input {
+            width: 16px;
+            min-height: 16px;
+            height: 16px;
+            margin: 0;
+            padding: 0;
+            accent-color: #1a73e8;
+        }
+        .root-edit-form .root-edit-storage-field[hidden] { display: none !important; }
+        .root-edit-dialog .root-edit-passcode-form[hidden] { display: none !important; }
+        .root-edit-dialog .rename-form-actions { padding: 0 24px 24px; }
+
         .rename-form {
             display: grid;
             gap: 16px;
@@ -1083,6 +1210,8 @@
         html[data-theme="dark"] .empty-state strong,
         html[data-theme="dark"] .rename-form h2,
         html[data-theme="dark"] .root-create-form h2,
+        html[data-theme="dark"] .root-edit-dialog > h2,
+        html[data-theme="dark"] .root-edit-form h3,
         html[data-theme="dark"] .theme-setting-copy strong { color: #e8eaed; }
 
         html[data-theme="dark"] .nav-link.active {
@@ -1110,6 +1239,12 @@
             border-color: #34373d;
             background: #202226;
             color: #e8eaed;
+        }
+
+        html[data-theme="dark"] .root-storage-copy { color: #aeb4bd; }
+        html[data-theme="dark"] .root-storage-meter progress,
+        html[data-theme="dark"] .root-storage-meter progress::-webkit-progress-bar {
+            background: #3c4043;
         }
 
         html[data-theme="dark"] .active-file-shares { border-top-color: #34373d; }
@@ -1171,6 +1306,16 @@
             color: #e8eaed;
             background: #17191c;
         }
+
+        html[data-theme="dark"] .root-create-form .root-no-limit-field input {
+            accent-color: #8ab4f8;
+        }
+
+        html[data-theme="dark"] .root-edit-form .root-no-limit-field input {
+            accent-color: #8ab4f8;
+        }
+
+        html[data-theme="dark"] .root-edit-form { border-top-color: #34373d; }
 
         html[data-theme="dark"] .root-create-form input:focus,
         html[data-theme="dark"] .unlock-form input:focus,
@@ -1270,21 +1415,26 @@
                                                     <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" fill="#fbbc04" stroke="#d99a00" stroke-width="1.2" stroke-linejoin="round"/>
                                                 </svg>
                                             </span>
-                                            <span class="root-list-name">{{ root_directory.name }}</span>
-                                            <span class="root-list-privacy">
-                                                {% if root_directory.is_protected %}
-                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                                        <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
-                                                        <path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                                                    </svg>
-                                                    <span>Protected</span>
-                                                {% else %}
-                                                    <span>Open</span>
-                                                {% endif %}
-                                            </span>
+                                            <div class="root-list-summary">
+                                                <div class="root-list-heading">
+                                                    <span class="root-list-name">{{ root_directory.name }}</span>
+                                                    <span class="root-list-privacy">
+                                                        {% if root_directory.is_protected %}
+                                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                                <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
+                                                                <path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                                            </svg>
+                                                            <span>Protected</span>
+                                                        {% else %}
+                                                            <span>Open</span>
+                                                        {% endif %}
+                                                    </span>
+                                                </div>
+                                                {{ root_storage_meter(root_directory.used_bytes, root_directory.storage_limit_bytes) }}
+                                            </div>
                                         </a>
                                         <div class="root-list-actions">
-                                            <button class="root-action-button root-rename-button" type="button" data-root-name="{{ root_directory.name }}">Rename</button>
+                                            <button class="root-action-button root-edit-button" type="button" data-root-name="{{ root_directory.name }}" data-is-protected="{{ 'true' if root_directory.is_protected else 'false' }}" data-storage-limit-gb="{{ '%.9f'|format(root_directory.storage_limit_bytes / 1000000000) if root_directory.storage_limit_bytes is not none else '' }}" data-no-storage-limit="{{ 'true' if root_directory.storage_limit_bytes is none else 'false' }}">Edit</button>
                                             <button class="root-action-button danger root-delete-button" type="button" data-root-name="{{ root_directory.name }}" data-has-contents="{{ 'true' if root_directory.has_contents else 'false' }}">Delete</button>
                                         </div>
                                     </li>
@@ -1335,6 +1485,15 @@
                                     <small class="field-help">Set FILE_BROWSER_SESSION_SECRET to create a folder protected by a passcode.</small>
                                 {% endif %}
                             </label>
+                            <label id="root-storage-limit-field" class="storage-limit-field" for="root-storage-limit">
+                                Storage cap (GB)
+                                <input id="root-storage-limit" name="storage_limit_gb" type="number" min="0.01" step="0.01" required>
+                                <small class="field-help">1 GB = 1,000,000,000 bytes.</small>
+                            </label>
+                            <label class="root-no-limit-field">
+                                <input id="root-no-storage-limit" name="no_storage_limit" type="checkbox" value="true">
+                                No limit
+                            </label>
                             <label>
                                 Admin passcode
                                 <input name="admin_passcode" type="password" required autocomplete="current-password">
@@ -1348,18 +1507,70 @@
                     </dialog>
                 {% endif %}
 
+                <dialog id="root-edit-dialog" class="rename-dialog root-edit-dialog">
+                    <h2>Edit root folder: <span id="root-edit-heading-name"></span></h2>
+                    <form class="rename-form root-edit-form" method="post">
+                        <input class="root-edit-name" type="hidden" name="root_name">
+                        <input type="hidden" name="action" value="rename_root">
+                        <h3>Rename folder</h3>
+                        <label for="root-edit-new-name">
+                            New folder name
+                            <input id="root-edit-new-name" name="new_name" maxlength="100" required>
+                        </label>
+                        <label>
+                            Admin passcode
+                            <input name="passcode" type="password" required autocomplete="current-password">
+                        </label>
+                        <button class="upload-button" type="submit">Save name</button>
+                    </form>
+                    <form class="rename-form root-edit-form" method="post">
+                        <input class="root-edit-name" type="hidden" name="root_name">
+                        <input type="hidden" name="action" value="update_root_storage_limit">
+                        <h3>Storage limit</h3>
+                        <label class="root-edit-storage-field">
+                            Storage cap (GB)
+                            <input class="root-edit-storage-limit" name="storage_limit_gb" type="number" min="0.01" step="any" required>
+                            <small class="field-help">1 GB = 1,000,000,000 bytes.</small>
+                        </label>
+                        <label class="root-no-limit-field">
+                            <input class="root-edit-no-limit" name="no_storage_limit" type="checkbox" value="true">
+                            No limit
+                        </label>
+                        <label>
+                            Admin passcode
+                            <input name="passcode" type="password" required autocomplete="current-password">
+                        </label>
+                        <button class="upload-button" type="submit">Save limit</button>
+                    </form>
+                    <form class="rename-form root-edit-form root-edit-passcode-form" method="post" hidden>
+                        <input class="root-edit-name" type="hidden" name="root_name">
+                        <input type="hidden" name="action" value="change_root_passcode">
+                        <h3>Change folder passcode</h3>
+                        <label>
+                            Current folder passcode or admin passcode
+                            <input name="passcode" type="password" autocomplete="current-password">
+                        </label>
+                        <label>
+                            New folder passcode
+                            <input name="new_passcode" type="password" required autocomplete="new-password">
+                        </label>
+                        <label>
+                            Confirm new passcode
+                            <input name="confirm_new_passcode" type="password" required autocomplete="new-password">
+                        </label>
+                        <button class="upload-button" type="submit">Change passcode</button>
+                    </form>
+                    <div class="rename-form-actions">
+                        <button id="close-root-edit" class="secondary-button" type="button">Close</button>
+                    </div>
+                </dialog>
+
                 <dialog id="root-action-dialog" class="rename-dialog">
                     <form id="root-action-form" class="rename-form" method="post">
                         <input id="root-action-name" type="hidden" name="root_name">
                         <input id="root-action-type" type="hidden" name="action">
                         <h2 id="root-action-title"></h2>
                         <p id="root-action-description" class="page-subtitle"></p>
-                        <div id="root-rename-field">
-                            <label for="root-new-name">
-                                New folder name
-                                <input id="root-new-name" name="new_name" maxlength="100">
-                            </label>
-                        </div>
                         <label for="root-action-passcode">
                             Root or admin passcode
                             <input id="root-action-passcode" name="passcode" type="password" autocomplete="current-password">
@@ -1418,6 +1629,9 @@
 
                 <h1 class="page-heading">{{ current_path.split('/')[-1] }}</h1>
                 <p class="page-subtitle">Browse and manage files here.</p>
+                <div class="current-root-storage">
+                    {{ root_storage_meter(storage_used_bytes, storage_limit_bytes) }}
+                </div>
                 <p id="directory-download-status" class="download-status" role="status" aria-live="polite" hidden></p>
                 <div class="download-status-actions">
                     <button id="start-individual-downloads" class="entry-action" type="button" hidden></button>
@@ -1778,6 +1992,18 @@
 
             const createRootDialog = document.getElementById("create-root-dialog");
             const openCreateRoot = document.getElementById("open-create-root");
+            const rootStorageLimit = document.getElementById("root-storage-limit");
+            const rootStorageLimitField = document.getElementById("root-storage-limit-field");
+            const rootNoStorageLimit = document.getElementById("root-no-storage-limit");
+            if (rootStorageLimit && rootStorageLimitField && rootNoStorageLimit) {
+                const updateRootStorageLimit = () => {
+                    rootStorageLimit.disabled = rootNoStorageLimit.checked;
+                    rootStorageLimit.required = !rootNoStorageLimit.checked;
+                    rootStorageLimitField.hidden = rootNoStorageLimit.checked;
+                };
+                rootNoStorageLimit.addEventListener("change", updateRootStorageLimit);
+                updateRootStorageLimit();
+            }
             if (openCreateRoot && createRootDialog) {
                 openCreateRoot.addEventListener("click", () => {
                     setFloatingMenuOpen(false);
@@ -1809,45 +2035,71 @@
     {% endif %}
     {% if view_mode == 'landing' %}
         <script>
+            const rootEditDialog = document.getElementById("root-edit-dialog");
+            const rootEditHeadingName = document.getElementById("root-edit-heading-name");
+            document.querySelectorAll(".root-edit-form").forEach((form) => {
+                const noLimitCheckbox = form.querySelector(".root-edit-no-limit");
+                if (!noLimitCheckbox) {
+                    return;
+                }
+                const limitField = form.querySelector(".root-edit-storage-field");
+                const limitInput = form.querySelector(".root-edit-storage-limit");
+                const updateLimitField = () => {
+                    limitField.hidden = noLimitCheckbox.checked;
+                    limitInput.disabled = noLimitCheckbox.checked;
+                    limitInput.required = !noLimitCheckbox.checked;
+                };
+                noLimitCheckbox.addEventListener("change", updateLimitField);
+                updateLimitField();
+            });
+            document.querySelectorAll(".root-edit-button").forEach((button) => {
+                button.addEventListener("click", () => {
+                    rootEditDialog.querySelectorAll(".root-edit-name").forEach((input) => {
+                        input.value = button.dataset.rootName;
+                    });
+                    rootEditHeadingName.textContent = button.dataset.rootName;
+                    rootEditDialog.querySelector("#root-edit-new-name").value = button.dataset.rootName;
+                    const noLimitCheckbox = rootEditDialog.querySelector(".root-edit-no-limit");
+                    const limitInput = rootEditDialog.querySelector(".root-edit-storage-limit");
+                    noLimitCheckbox.checked = button.dataset.noStorageLimit === "true";
+                    limitInput.value = button.dataset.storageLimitGb;
+                    noLimitCheckbox.dispatchEvent(new Event("change"));
+                    rootEditDialog.querySelector(".root-edit-passcode-form").hidden =
+                        button.dataset.isProtected !== "true";
+                    rootEditDialog.querySelectorAll('input[type="password"]').forEach((input) => {
+                        input.value = "";
+                    });
+                    rootEditDialog.showModal();
+                });
+            });
+            document.getElementById("close-root-edit").addEventListener("click", () => {
+                rootEditDialog.close();
+            });
+
             const rootActionDialog = document.getElementById("root-action-dialog");
             const rootActionName = document.getElementById("root-action-name");
             const rootActionType = document.getElementById("root-action-type");
             const rootActionTitle = document.getElementById("root-action-title");
             const rootActionDescription = document.getElementById("root-action-description");
-            const rootRenameField = document.getElementById("root-rename-field");
-            const rootNewName = document.getElementById("root-new-name");
             const rootActionPasscode = document.getElementById("root-action-passcode");
             const submitRootAction = document.getElementById("submit-root-action");
             const cancelRootAction = document.getElementById("cancel-root-action");
 
-            function showRootAction(action, rootName, hasContents = false) {
-                const isRename = action === "rename_root";
+            function showRootDeleteAction(rootName, hasContents = false) {
                 rootActionName.value = rootName;
-                rootActionType.value = action;
-                rootActionTitle.textContent = isRename ? "Rename root folder" : "Delete root folder";
-                rootActionDescription.textContent = isRename
-                    ? "Files and subfolders will stay in this folder."
-                    : hasContents
-                        ? "Warning: this permanently deletes the root folder and all files and subfolders inside it."
-                        : "This permanently deletes the empty root folder.";
-                rootRenameField.hidden = !isRename;
-                rootNewName.required = isRename;
-                rootNewName.value = isRename ? rootName : "";
+                rootActionType.value = "delete_root";
+                rootActionTitle.textContent = "Delete root folder";
+                rootActionDescription.textContent = hasContents
+                    ? "Warning: this permanently deletes the root folder and all files and subfolders inside it."
+                    : "This permanently deletes the empty root folder.";
                 rootActionPasscode.value = "";
-                submitRootAction.textContent = isRename ? "Rename folder" : "Delete folder";
+                submitRootAction.textContent = "Delete folder";
                 rootActionDialog.showModal();
-                (isRename ? rootNewName : rootActionPasscode).focus();
-                if (isRename) {
-                    rootNewName.select();
-                }
+                rootActionPasscode.focus();
             }
 
-            document.querySelectorAll(".root-rename-button").forEach((button) => {
-                button.addEventListener("click", () => showRootAction("rename_root", button.dataset.rootName));
-            });
             document.querySelectorAll(".root-delete-button").forEach((button) => {
-                button.addEventListener("click", () => showRootAction(
-                    "delete_root",
+                button.addEventListener("click", () => showRootDeleteAction(
                     button.dataset.rootName,
                     button.dataset.hasContents === "true",
                 ));

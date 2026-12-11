@@ -13,6 +13,7 @@ import tempfile
 import time
 from contextlib import closing
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from math import ceil, ldexp
 from pathlib import Path
@@ -105,6 +106,8 @@ class FileBrowserRoot(TypedDict):
     path: str
     has_contents: bool
     is_protected: bool
+    used_bytes: int
+    storage_limit_bytes: int | None
 
 
 class FileBrowserUploadSession(TypedDict):
@@ -124,11 +127,13 @@ class FileBrowserShare(TypedDict):
 class FileBrowserPasscodeData(TypedDict):
     passcode_hash: str
     shares: list[FileBrowserShare]
+    storage_limit_bytes: int | None
 
 
 _file_browser_lockouts: dict[str, tuple[float, int]] = {}
 _file_browser_lockouts_lock = Lock()
 _file_browser_share_lock = Lock()
+_file_browser_quota_lock = Lock()
 _legacy_file_browser_migration_lock = Lock()
 _legacy_file_browser_migration_complete = False
 
@@ -147,6 +152,32 @@ def _resolve_file_browser_path(relative_path: str) -> tuple[Path, Path]:
     return root, target
 
 
+def _get_root_storage_stats(root_name: str) -> tuple[int, int | None]:
+    passcode_data = _get_root_passcode_data(root_name)
+    if passcode_data is None:
+        raise ValueError(f"Invalid file-browser root {root_name}.")
+
+    root_path = FILE_BROWSER_ROOT / root_name
+    used_bytes = 0
+    for current_directory, directory_names, file_names in os.walk(
+        root_path,
+        followlinks=False,
+    ):
+        current_path = Path(current_directory)
+        directory_names[:] = [
+            name for name in directory_names if not (current_path / name).is_symlink()
+        ]
+        for filename in file_names:
+            file_path = current_path / filename
+            if (
+                filename == FILE_BROWSER_PASSCODE_HASH_FILENAME
+                or file_path.is_symlink()
+            ):
+                continue
+            used_bytes += file_path.stat().st_size
+    return used_bytes, passcode_data["storage_limit_bytes"]
+
+
 def _list_file_browser_roots() -> list[FileBrowserRoot]:
     FILE_BROWSER_ROOT.mkdir(parents=True, exist_ok=True)
     roots: list[FileBrowserRoot] = []
@@ -159,6 +190,7 @@ def _list_file_browser_roots() -> list[FileBrowserRoot]:
             or root_passcode_hash is None
         ):
             continue
+        used_bytes, storage_limit_bytes = _get_root_storage_stats(directory.name)
         roots.append({
             "name": directory.name,
             "path": directory.name,
@@ -167,6 +199,8 @@ def _list_file_browser_roots() -> list[FileBrowserRoot]:
                 for entry in directory.iterdir()
             ),
             "is_protected": not _is_root_unprotected(root_passcode_hash),
+            "used_bytes": used_bytes,
+            "storage_limit_bytes": storage_limit_bytes,
         })
     roots.sort(key=lambda root: root["name"].casefold())
     return roots
@@ -228,17 +262,30 @@ def _get_root_passcode_data(root_name: str) -> FileBrowserPasscodeData | None:
     if not stored_data:
         return None
     if not stored_data.startswith("{"):
-        return {"passcode_hash": stored_data, "shares": []}
+        return {
+            "passcode_hash": stored_data,
+            "shares": [],
+            "storage_limit_bytes": None,
+        }
 
     parsed_data: object = json.loads(stored_data)
     if not _is_string_object_dict(parsed_data):
         raise ValueError(f"Invalid file-browser passcode data for {root_name}.")
     passcode_hash = parsed_data.get("passcode_hash")
     stored_shares = parsed_data.get("shares")
+    storage_limit_bytes = parsed_data.get("storage_limit_bytes")
     if (
         not isinstance(passcode_hash, str)
         or not passcode_hash
         or not _is_object_list(stored_shares)
+        or (
+            storage_limit_bytes is not None
+            and (
+                not isinstance(storage_limit_bytes, int)
+                or isinstance(storage_limit_bytes, bool)
+                or storage_limit_bytes < 1
+            )
+        )
     ):
         raise ValueError(f"Invalid file-browser passcode data for {root_name}.")
     shares = [
@@ -249,6 +296,7 @@ def _get_root_passcode_data(root_name: str) -> FileBrowserPasscodeData | None:
     return {
         "passcode_hash": passcode_hash,
         "shares": shares,
+        "storage_limit_bytes": storage_limit_bytes,
     }
 
 
@@ -474,7 +522,11 @@ def ensure_legacy_file_browser_migration() -> None:
     _ensure_legacy_file_browser_migration()
 
 
-def _create_file_browser_root(name: str, passcode: str) -> bool:
+def _create_file_browser_root(
+    name: str,
+    passcode: str,
+    storage_limit_bytes: int | None,
+) -> bool:
     if not _is_valid_folder_name(name):
         return False
     directory = FILE_BROWSER_ROOT / name
@@ -483,7 +535,11 @@ def _create_file_browser_root(name: str, passcode: str) -> bool:
     except FileExistsError:
         return False
     try:
-        _store_root_passcode_hash(directory, generate_password_hash(passcode))
+        _store_root_passcode_data(directory, {
+            "passcode_hash": generate_password_hash(passcode),
+            "shares": [],
+            "storage_limit_bytes": storage_limit_bytes,
+        })
     except OSError:
         try:
             directory.rmdir()
@@ -491,6 +547,21 @@ def _create_file_browser_root(name: str, passcode: str) -> bool:
             logger.error(f"Could not remove incomplete root folder {name}: {cleanup_error}")
         raise
     return True
+
+
+def _parse_storage_limit_gb(value: str) -> int:
+    try:
+        storage_limit_gb = Decimal(value)
+    except InvalidOperation as error:
+        raise ValueError("Enter a valid storage cap in GB.") from error
+    if not storage_limit_gb.is_finite() or storage_limit_gb <= 0:
+        raise ValueError("The storage cap must be greater than zero.")
+    if storage_limit_gb > Decimal(sys.maxsize) / Decimal(1_000_000_000):
+        raise ValueError("The storage cap exceeds the supported size.")
+    storage_limit_bytes = int(storage_limit_gb * Decimal(1_000_000_000))
+    if storage_limit_bytes < 1:
+        raise ValueError("The storage cap must be at least one byte.")
+    return storage_limit_bytes
 
 
 def _rename_file_browser_root(old_name: str, new_name: str) -> bool:
@@ -615,6 +686,85 @@ def _collect_file_browser_download_files(selected_paths: list[Path]) -> list[Pat
 
 def _file_browser_upload_staging_root() -> Path:
     return FILE_BROWSER_ROOT / FILE_BROWSER_UPLOAD_STAGING_DIRECTORY
+
+
+def _get_reserved_file_browser_upload_bytes(
+    root_name: str,
+    exclude_upload_id: str | None = None,
+) -> int:
+    staging_root = _file_browser_upload_staging_root()
+    if not staging_root.exists():
+        return 0
+    if staging_root.is_symlink() or not staging_root.is_dir():
+        raise RuntimeError("The file-browser upload staging path is invalid.")
+
+    reserved_bytes = 0
+    expired_before = time.time() - _FILE_BROWSER_UPLOAD_SESSION_TTL
+    for session_directory in staging_root.iterdir():
+        if (
+            session_directory.name == exclude_upload_id
+            or session_directory.is_symlink()
+            or not session_directory.is_dir()
+            or session_directory.stat().st_mtime < expired_before
+        ):
+            continue
+        metadata_file = session_directory / "metadata.json"
+        if metadata_file.is_symlink() or not metadata_file.is_file():
+            raise RuntimeError("A file-browser upload reservation is invalid.")
+        try:
+            metadata: object = json.loads(metadata_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RuntimeError("A file-browser upload reservation is invalid.") from error
+        if not _is_string_object_dict(metadata):
+            raise RuntimeError("A file-browser upload reservation is invalid.")
+
+        session_root = metadata.get("root_name")
+        session_size = metadata.get("size")
+        if (
+            not isinstance(session_root, str)
+            or not isinstance(session_size, int)
+            or isinstance(session_size, bool)
+            or session_size < 0
+        ):
+            raise RuntimeError("A file-browser upload reservation is invalid.")
+        if session_root == root_name:
+            reserved_bytes += session_size
+    return reserved_bytes
+
+
+def _get_file_browser_storage_remaining_bytes(
+    root_name: str,
+    exclude_upload_id: str | None = None,
+) -> int | None:
+    used_bytes, storage_limit_bytes = _get_root_storage_stats(root_name)
+    if storage_limit_bytes is None:
+        return None
+    reserved_bytes = _get_reserved_file_browser_upload_bytes(
+        root_name,
+        exclude_upload_id,
+    )
+    return storage_limit_bytes - used_bytes - reserved_bytes
+
+
+def _format_file_browser_gb(size_bytes: int) -> str:
+    return f"{max(0, size_bytes) / 1_000_000_000:.2f} GB"
+
+
+def _file_browser_storage_limit_error(
+    root_name: str,
+    requested_bytes: int,
+    exclude_upload_id: str | None = None,
+) -> str | None:
+    remaining_bytes = _get_file_browser_storage_remaining_bytes(
+        root_name,
+        exclude_upload_id,
+    )
+    if remaining_bytes is None or requested_bytes <= remaining_bytes:
+        return None
+    return (
+        "This upload exceeds the root storage cap. "
+        f"{_format_file_browser_gb(remaining_bytes)} remaining."
+    )
 
 
 def _remove_file_browser_upload_session(upload_id: str) -> None:
@@ -777,38 +927,43 @@ def create_file_browser_upload_session() -> tuple[Response, int] | Response:
     if destination.exists() or destination.is_symlink():
         return _upload_error_response(f"{filename} already exists.", 409)
 
-    _cleanup_expired_file_browser_upload_sessions()
-    staging_root = _file_browser_upload_staging_root()
-    staging_root.mkdir(parents=True, exist_ok=True)
-    if staging_root.is_symlink() or not staging_root.is_dir():
-        raise RuntimeError("The file-browser upload staging path is invalid.")
+    with _file_browser_quota_lock:
+        _cleanup_expired_file_browser_upload_sessions()
+        limit_error = _file_browser_storage_limit_error(root_name, size)
+        if limit_error is not None:
+            return _upload_error_response(limit_error, 413)
 
-    upload_id = secrets.token_urlsafe(32)
-    session_directory = staging_root / upload_id
-    session_directory.mkdir(mode=0o700)
-    upload_session: FileBrowserUploadSession = {
-        "root_name": root_name,
-        "relative_directory": relative_target.as_posix(),
-        "filename": filename,
-        "size": size,
-    }
-    try:
-        metadata_descriptor = os.open(
-            session_directory / "metadata.json",
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            0o600,
-        )
-        with os.fdopen(metadata_descriptor, "w", encoding="utf-8") as metadata_file:
-            json.dump(upload_session, metadata_file)
-        payload_descriptor = os.open(
-            session_directory / "payload.part",
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            0o644,
-        )
-        os.close(payload_descriptor)
-    except OSError:
-        _remove_file_browser_upload_session(upload_id)
-        raise
+        staging_root = _file_browser_upload_staging_root()
+        staging_root.mkdir(parents=True, exist_ok=True)
+        if staging_root.is_symlink() or not staging_root.is_dir():
+            raise RuntimeError("The file-browser upload staging path is invalid.")
+
+        upload_id = secrets.token_urlsafe(32)
+        session_directory = staging_root / upload_id
+        session_directory.mkdir(mode=0o700)
+        upload_session: FileBrowserUploadSession = {
+            "root_name": root_name,
+            "relative_directory": relative_target.as_posix(),
+            "filename": filename,
+            "size": size,
+        }
+        try:
+            metadata_descriptor = os.open(
+                session_directory / "metadata.json",
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+            )
+            with os.fdopen(metadata_descriptor, "w", encoding="utf-8") as metadata_file:
+                json.dump(upload_session, metadata_file)
+            payload_descriptor = os.open(
+                session_directory / "payload.part",
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o644,
+            )
+            os.close(payload_descriptor)
+        except OSError:
+            _remove_file_browser_upload_session(upload_id)
+            raise
 
     response = jsonify({
         "upload_id": upload_id,
@@ -872,33 +1027,43 @@ def file_browser_upload_chunk(upload_id: str) -> Response:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    try:
-        os.link(payload_file, destination)
-    except FileExistsError:
-        _remove_file_browser_upload_session(upload_id)
-        return _upload_error_response(
-            f"{upload_session['filename']} already exists.",
-            409,
+    with _file_browser_quota_lock:
+        limit_error = _file_browser_storage_limit_error(
+            upload_session["root_name"],
+            upload_session["size"],
+            upload_id,
         )
-    except OSError as error:
-        if error.errno != errno.EXDEV:
-            raise
+        if limit_error is not None:
+            _remove_file_browser_upload_session(upload_id)
+            return _upload_error_response(limit_error, 413)
+
         try:
-            output = destination.open("xb")
+            os.link(payload_file, destination)
         except FileExistsError:
             _remove_file_browser_upload_session(upload_id)
             return _upload_error_response(
                 f"{upload_session['filename']} already exists.",
                 409,
             )
-        try:
-            with output, payload_file.open("rb") as source:
-                shutil.copyfileobj(source, output, length=1024 * 1024)
-        except OSError:
-            destination.unlink(missing_ok=True)
-            raise
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            try:
+                output = destination.open("xb")
+            except FileExistsError:
+                _remove_file_browser_upload_session(upload_id)
+                return _upload_error_response(
+                    f"{upload_session['filename']} already exists.",
+                    409,
+                )
+            try:
+                with output, payload_file.open("rb") as source:
+                    shutil.copyfileobj(source, output, length=1024 * 1024)
+            except OSError:
+                destination.unlink(missing_ok=True)
+                raise
 
-    _remove_file_browser_upload_session(upload_id)
+        _remove_file_browser_upload_session(upload_id)
     response = jsonify({
         "uploaded_bytes": uploaded_size,
         "complete": True,
@@ -1343,62 +1508,148 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                 root_name = request.form.get("root_name", "").strip()
                 root_passcode = request.form.get("root_passcode", "")
                 admin_passcode = request.form.get("admin_passcode", "")
-                if root_passcode and not FILE_BROWSER_SESSION_SECRET:
-                    error = "Set FILE_BROWSER_SESSION_SECRET before creating protected folders."
-                    status = 503
-                elif not FILE_BROWSER_ADMIN_PASSCODE:
-                    error = "Set FILE_BROWSER_ADMIN_PASSCODE before creating folders."
-                    status = 503
-                elif not _is_valid_folder_name(root_name):
-                    error = "Enter a valid folder name."
-                    status = 400
-                else:
-                    admin_matches, retry_after = _verify_file_browser_passcode(
-                        admin_passcode,
-                        admin_only=True,
-                    )
-                    if not admin_matches:
-                        error = (
-                            "Incorrect admin passcode. Check FILE_BROWSER_ADMIN_PASSCODE "
-                            f"and enter its value without .env quotes. Try again in {retry_after} seconds."
+                storage_limit_bytes: int | None = None
+                try:
+                    storage_limit_bytes = (
+                        None
+                        if request.form.get("no_storage_limit") == "true"
+                        else _parse_storage_limit_gb(
+                            request.form.get("storage_limit_gb", "")
                         )
-                        status = 429
-                    elif not _create_file_browser_root(root_name, root_passcode):
-                        error = "A root folder with that name already exists."
-                        status = 409
+                    )
+                except ValueError as exception:
+                    error = str(exception)
+                    status = 400
+                if error is None:
+                    if root_passcode and not FILE_BROWSER_SESSION_SECRET:
+                        error = "Set FILE_BROWSER_SESSION_SECRET before creating protected folders."
+                        status = 503
+                    elif not FILE_BROWSER_ADMIN_PASSCODE:
+                        error = "Set FILE_BROWSER_ADMIN_PASSCODE before creating folders."
+                        status = 503
+                    elif not _is_valid_folder_name(root_name):
+                        error = "Enter a valid folder name."
+                        status = 400
                     else:
-                        if root_passcode:
-                            _authorize_root(root_name)
-                        return flask_redirect(url_for(".browse_files", relative_path=root_name))
-            elif action in {"rename_root", "delete_root"}:
+                        admin_matches, retry_after = _verify_file_browser_passcode(
+                            admin_passcode,
+                            admin_only=True,
+                        )
+                        if not admin_matches:
+                            error = (
+                                "Incorrect admin passcode. Check FILE_BROWSER_ADMIN_PASSCODE "
+                                f"and enter its value without .env quotes. Try again in {retry_after} seconds."
+                            )
+                            status = 429
+                        elif not _create_file_browser_root(
+                            root_name,
+                            root_passcode,
+                            storage_limit_bytes,
+                        ):
+                            error = "A root folder with that name already exists."
+                            status = 409
+                        else:
+                            if root_passcode:
+                                _authorize_root(root_name)
+                            return flask_redirect(url_for(".browse_files", relative_path=root_name))
+            elif action in {
+                "rename_root",
+                "delete_root",
+                "update_root_storage_limit",
+                "change_root_passcode",
+            }:
                 root_name = request.form.get("root_name", "").strip()
                 root_passcode_hash = _get_root_passcode_hash(root_name)
                 if root_passcode_hash is None:
                     abort(404)
-                passcode_matches, retry_after = _verify_file_browser_passcode(
-                    request.form.get("passcode", ""),
-                    root_passcode_hash,
-                )
-                if not passcode_matches:
-                    error = f"Incorrect passcode. Try again in {retry_after} seconds."
-                    status = 429
-                elif action == "rename_root":
-                    new_name = request.form.get("new_name", "").strip()
-                    if not _is_valid_folder_name(new_name):
-                        error = "Enter a valid new folder name."
-                        status = 400
-                    elif new_name == root_name:
-                        return flask_redirect(url_for(".browse_files", relative_path=""))
-                    elif not _rename_file_browser_root(root_name, new_name):
-                        error = "A folder with that name already exists or could not be renamed."
+                admin_only = action in {"rename_root", "update_root_storage_limit"}
+                if admin_only and not FILE_BROWSER_ADMIN_PASSCODE:
+                    error = "Set FILE_BROWSER_ADMIN_PASSCODE before editing root folders."
+                    status = 503
+                else:
+                    passcode_matches, retry_after = _verify_file_browser_passcode(
+                        request.form.get("passcode", ""),
+                        root_passcode_hash,
+                        admin_only=admin_only,
+                    )
+                    if not passcode_matches:
+                        if admin_only:
+                            error = (
+                                "Incorrect admin passcode. Check FILE_BROWSER_ADMIN_PASSCODE "
+                                f"and enter its value without .env quotes. Try again in {retry_after} seconds."
+                            )
+                        elif action == "change_root_passcode":
+                            error = (
+                                "Incorrect folder or admin passcode. "
+                                f"Try again in {retry_after} seconds."
+                            )
+                        else:
+                            error = f"Incorrect passcode. Try again in {retry_after} seconds."
+                        status = 429
+                    elif action == "rename_root":
+                        new_name = request.form.get("new_name", "").strip()
+                        if not _is_valid_folder_name(new_name):
+                            error = "Enter a valid new folder name."
+                            status = 400
+                        elif new_name == root_name:
+                            return flask_redirect(url_for(".browse_files", relative_path=""))
+                        elif not _rename_file_browser_root(root_name, new_name):
+                            error = "A folder with that name already exists or could not be renamed."
+                            status = 409
+                        else:
+                            return flask_redirect(url_for(".browse_files", relative_path=""))
+                    elif action == "update_root_storage_limit":
+                        try:
+                            storage_limit_bytes = (
+                                None
+                                if request.form.get("no_storage_limit") == "true"
+                                else _parse_storage_limit_gb(
+                                    request.form.get("storage_limit_gb", "")
+                                )
+                            )
+                        except ValueError as exception:
+                            error = str(exception)
+                            status = 400
+                        else:
+                            passcode_data = _get_root_passcode_data(root_name)
+                            if passcode_data is None:
+                                abort(404)
+                            passcode_data["storage_limit_bytes"] = storage_limit_bytes
+                            _store_root_passcode_data(
+                                FILE_BROWSER_ROOT / root_name,
+                                passcode_data,
+                            )
+                            return flask_redirect(url_for(".browse_files", relative_path=""))
+                    elif action == "change_root_passcode":
+                        new_passcode = request.form.get("new_passcode", "")
+                        if not new_passcode and not _is_root_unprotected(root_passcode_hash):
+                            error = "A protected folder must have a passcode."
+                            status = 400
+                        elif new_passcode != request.form.get("confirm_new_passcode", ""):
+                            error = "The new passcodes do not match."
+                            status = 400
+                        elif new_passcode and not FILE_BROWSER_SESSION_SECRET:
+                            error = (
+                                "Set FILE_BROWSER_SESSION_SECRET before protecting folders "
+                                "with a passcode."
+                            )
+                            status = 503
+                        else:
+                            passcode_data = _get_root_passcode_data(root_name)
+                            if passcode_data is None:
+                                abort(404)
+                            passcode_data["passcode_hash"] = generate_password_hash(new_passcode)
+                            _store_root_passcode_data(
+                                FILE_BROWSER_ROOT / root_name,
+                                passcode_data,
+                            )
+                            _lock_root(root_name)
+                            return flask_redirect(url_for(".browse_files", relative_path=""))
+                    elif not _delete_file_browser_root(root_name):
+                        error = "The root folder could not be deleted."
                         status = 409
                     else:
                         return flask_redirect(url_for(".browse_files", relative_path=""))
-                elif not _delete_file_browser_root(root_name):
-                    error = "The root folder could not be deleted."
-                    status = 409
-                else:
-                    return flask_redirect(url_for(".browse_files", relative_path=""))
             else:
                 abort(400)
 
@@ -1596,25 +1847,42 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
 
                     destination = target / filename
                     try:
-                        output = destination.open("xb")
-                    except FileExistsError:
-                        upload_errors.append(f"{filename} already exists.")
-                        status = 409
+                        uploaded_file.stream.seek(0, os.SEEK_END)
+                        file_size = uploaded_file.stream.tell()
+                        uploaded_file.stream.seek(0)
+                    except (OSError, AttributeError):
+                        upload_errors.append(f"Could not determine the size of {filename}.")
                         continue
 
-                    try:
-                        with output:
-                            shutil.copyfileobj(uploaded_file.stream, output)
-                    except OSError:
-                        destination.unlink(missing_ok=True)
-                        raise
+                    with _file_browser_quota_lock:
+                        limit_error = _file_browser_storage_limit_error(
+                            root_name,
+                            file_size,
+                        )
+                        if limit_error is not None:
+                            upload_errors.append(f"{filename}: {limit_error}")
+                            status = 413
+                            continue
+                        try:
+                            output = destination.open("xb")
+                        except FileExistsError:
+                            upload_errors.append(f"{filename} already exists.")
+                            status = 409
+                            continue
+
+                        try:
+                            with output:
+                                shutil.copyfileobj(uploaded_file.stream, output)
+                        except OSError:
+                            destination.unlink(missing_ok=True)
+                            raise
                     uploaded_count += 1
 
                 if upload_errors:
                     if uploaded_count:
                         upload_errors.insert(0, f"Uploaded {uploaded_count} file(s).")
                     error = " ".join(upload_errors)
-                    if status != 409:
+                    if status not in (409, 413):
                         status = 400
                     if is_ajax_upload:
                         response = jsonify({
@@ -1651,6 +1919,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
     parent_path = str(Path(current_path).parent) if current_path else ""
     if parent_path == ".":
         parent_path = ""
+    storage_used_bytes, storage_limit_bytes = _get_root_storage_stats(root_name)
     return render_template(
         "file_browser.html",
         view_mode="browser",
@@ -1663,6 +1932,8 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         admin_configured=bool(FILE_BROWSER_ADMIN_PASSCODE),
         session_configured=bool(FILE_BROWSER_SESSION_SECRET),
         root_is_protected=not _is_root_unprotected(root_passcode_hash),
+        storage_used_bytes=storage_used_bytes,
+        storage_limit_bytes=storage_limit_bytes,
     ), status
 
 
