@@ -1,4 +1,5 @@
 import errno
+import hashlib
 import hmac
 import json
 import mimetypes
@@ -8,6 +9,7 @@ import secrets
 import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 from contextlib import closing
 from datetime import timedelta
@@ -15,7 +17,7 @@ from functools import lru_cache
 from math import ceil, ldexp
 from pathlib import Path
 from threading import Lock
-from typing import TypedDict, cast
+from typing import TypeGuard, TypedDict, cast
 
 from flask import (
     Blueprint,
@@ -88,6 +90,7 @@ _LEGACY_FILE_BROWSER_DB_PATH = Path(CACHE_DIR).resolve() / "file_browser.sqlite3
 _FILE_BROWSER_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
 _FILE_BROWSER_UPLOAD_SESSION_TTL = 24 * 60 * 60
 _FILE_BROWSER_UPLOAD_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+_FILE_BROWSER_SHARE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{22}")
 
 
 class FileBrowserEntry(TypedDict):
@@ -110,8 +113,21 @@ class FileBrowserUploadSession(TypedDict):
     size: int
 
 
+class FileBrowserShare(TypedDict):
+    share_id: str
+    token_hash: str
+    absolute_path: str
+    expires_at: int | None
+
+
+class FileBrowserPasscodeData(TypedDict):
+    passcode_hash: str
+    shares: list[FileBrowserShare]
+
+
 _file_browser_lockouts: dict[str, tuple[float, int]] = {}
 _file_browser_lockouts_lock = Lock()
+_file_browser_share_lock = Lock()
 _legacy_file_browser_migration_lock = Lock()
 _legacy_file_browser_migration_complete = False
 
@@ -154,6 +170,46 @@ def _list_file_browser_roots() -> list[FileBrowserRoot]:
 
 
 def _get_root_passcode_hash(root_name: str) -> str | None:
+    passcode_data = _get_root_passcode_data(root_name)
+    if passcode_data is None:
+        return None
+    return passcode_data["passcode_hash"]
+
+
+def _is_string_object_dict(value: object) -> TypeGuard[dict[str, object]]:
+    if not isinstance(value, dict):
+        return False
+    return all(isinstance(key, str) for key in cast(dict[object, object], value))
+
+
+def _is_object_list(value: object) -> TypeGuard[list[object]]:
+    return isinstance(value, list)
+
+
+def _parse_file_browser_share(value: object) -> FileBrowserShare | None:
+    if not _is_string_object_dict(value):
+        return None
+
+    share_id = value.get("share_id", "")
+    token_hash = value.get("token_hash")
+    absolute_path = value.get("absolute_path")
+    expires_at = value.get("expires_at")
+    if (
+        not isinstance(share_id, str)
+        or not isinstance(token_hash, str)
+        or not isinstance(absolute_path, str)
+        or (expires_at is not None and type(expires_at) is not int)
+    ):
+        return None
+    return {
+        "share_id": share_id,
+        "token_hash": token_hash,
+        "absolute_path": absolute_path,
+        "expires_at": expires_at,
+    }
+
+
+def _get_root_passcode_data(root_name: str) -> FileBrowserPasscodeData | None:
     if not _is_valid_folder_name(root_name):
         return None
     directory = FILE_BROWSER_ROOT / root_name
@@ -165,8 +221,32 @@ def _get_root_passcode_hash(root_name: str) -> str | None:
         or not hash_file.is_file()
     ):
         return None
-    passcode_hash = hash_file.read_text(encoding="utf-8").strip()
-    return passcode_hash or None
+    stored_data = hash_file.read_text(encoding="utf-8").strip()
+    if not stored_data:
+        return None
+    if not stored_data.startswith("{"):
+        return {"passcode_hash": stored_data, "shares": []}
+
+    parsed_data: object = json.loads(stored_data)
+    if not _is_string_object_dict(parsed_data):
+        raise ValueError(f"Invalid file-browser passcode data for {root_name}.")
+    passcode_hash = parsed_data.get("passcode_hash")
+    stored_shares = parsed_data.get("shares")
+    if (
+        not isinstance(passcode_hash, str)
+        or not passcode_hash
+        or not _is_object_list(stored_shares)
+    ):
+        raise ValueError(f"Invalid file-browser passcode data for {root_name}.")
+    shares = [
+        share
+        for stored_share in stored_shares
+        if (share := _parse_file_browser_share(stored_share)) is not None
+    ]
+    return {
+        "passcode_hash": passcode_hash,
+        "shares": shares,
+    }
 
 
 @lru_cache(maxsize=256)
@@ -187,6 +267,65 @@ def _store_root_passcode_hash(directory: Path, passcode_hash: str) -> None:
     except OSError:
         hash_file.unlink(missing_ok=True)
         raise
+
+
+def _store_root_passcode_data(
+    directory: Path,
+    passcode_data: FileBrowserPasscodeData,
+) -> None:
+    hash_file = directory / FILE_BROWSER_PASSCODE_HASH_FILENAME
+    if hash_file.is_symlink():
+        raise RuntimeError(f"Refusing to overwrite symlinked passcode file in {directory}.")
+
+    descriptor, temporary_path = tempfile.mkstemp(
+        prefix=f".{FILE_BROWSER_PASSCODE_HASH_FILENAME}.",
+        dir=directory,
+        text=True,
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            json.dump(passcode_data, output, separators=(",", ":"))
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary_path, hash_file)
+    except OSError:
+        Path(temporary_path).unlink(missing_ok=True)
+        raise
+
+
+def _share_expiry_timestamp() -> int | None:
+    if request.form.get("never_expires") == "true":
+        return None
+
+    duration_text = request.form.get("duration", "")
+    unit = request.form.get("unit", "")
+    if not duration_text.isdecimal() or unit not in {"minutes", "hours", "days"}:
+        abort(400)
+
+    try:
+        duration = int(duration_text)
+    except ValueError:
+        abort(400)
+    if duration < 1:
+        abort(400)
+    unit_seconds = {"minutes": 60, "hours": 3600, "days": 86400}[unit]
+    return int(time.time()) + duration * unit_seconds
+
+
+def _file_browser_share_record(root_name: str, token: str) -> FileBrowserShare | None:
+    passcode_data = _get_root_passcode_data(root_name)
+    if passcode_data is None:
+        return None
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = int(time.time())
+    for share in passcode_data["shares"]:
+        expires_at = share["expires_at"]
+        if expires_at is not None and expires_at <= now:
+            continue
+        if hmac.compare_digest(share["token_hash"], token_hash):
+            return share
+    return None
 
 
 def _verify_file_browser_passcode(
@@ -920,6 +1059,209 @@ def file_browser_download_manifest() -> Response:
         ],
     })
     response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@file_browser_blueprint.route(
+    "/file-browser-shares/<root_name>",
+    methods=["POST"],
+)
+def create_file_browser_share(root_name: str) -> Response:
+    root_passcode_hash = _require_file_browser_share_access(root_name)
+    relative_path = request.form.get("relative_path", "")
+    root, target = _resolve_file_browser_share_target(root_name, relative_path)
+    expires_at = _share_expiry_timestamp()
+    token = secrets.token_urlsafe(32)
+    share_record: FileBrowserShare = {
+        "share_id": secrets.token_urlsafe(16),
+        "token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        "absolute_path": str(target),
+        "expires_at": expires_at,
+    }
+
+    with _file_browser_share_lock:
+        passcode_data = _get_root_passcode_data(root_name)
+        if passcode_data is None or passcode_data["passcode_hash"] != root_passcode_hash:
+            abort(404)
+        now = int(time.time())
+        existing_shares: list[FileBrowserShare] = []
+        for share in passcode_data["shares"]:
+            expires_at = share["expires_at"]
+            if expires_at is None or expires_at > now:
+                existing_shares.append(share)
+        existing_shares.append(share_record)
+        passcode_data["shares"] = existing_shares
+        _store_root_passcode_data(root / root_name, passcode_data)
+
+    response = jsonify({
+        "url": url_for(
+            ".file_browser_shared_file",
+            root_name=root_name,
+            token=token,
+        ),
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _require_file_browser_share_access(root_name: str) -> str:
+    root_passcode_hash = _get_root_passcode_hash(root_name)
+    if root_passcode_hash is None:
+        abort(404)
+    if _is_root_unprotected(root_passcode_hash) or not _is_root_authorized(root_name):
+        abort(403)
+    return root_passcode_hash
+
+
+def _resolve_file_browser_share_target(
+    root_name: str,
+    relative_path: str,
+) -> tuple[Path, Path]:
+    requested_path = Path(relative_path)
+    if (
+        requested_path.is_absolute()
+        or ".." in requested_path.parts
+        or not requested_path.parts
+        or requested_path.parts[0] != root_name
+    ):
+        abort(400)
+
+    root, target = _resolve_file_browser_path(relative_path)
+    relative_target = target.relative_to(root)
+    if (
+        not target.is_file()
+        or not relative_target.parts
+        or relative_target.parts[0] != root_name
+        or FILE_BROWSER_PASSCODE_HASH_FILENAME in relative_target.parts
+    ):
+        abort(404)
+
+    requested_target = root
+    for path_part in requested_path.parts:
+        requested_target = requested_target / path_part
+        if requested_target.is_symlink():
+            abort(404)
+    return root, target
+
+
+@file_browser_blueprint.route(
+    "/file-browser-shares/<root_name>",
+    methods=["GET"],
+)
+def list_file_browser_shares(root_name: str) -> Response:
+    _require_file_browser_share_access(root_name)
+    relative_path = request.args.get("relative_path", "")
+    _, target = _resolve_file_browser_share_target(root_name, relative_path)
+    target_path = str(target)
+
+    with _file_browser_share_lock:
+        passcode_data = _get_root_passcode_data(root_name)
+        if passcode_data is None:
+            abort(404)
+        now = int(time.time())
+        active_shares: list[FileBrowserShare] = []
+        share_ids: set[str] = set()
+        links: list[dict[str, int | str | None]] = []
+        changed = False
+        for share in passcode_data["shares"]:
+            expires_at = share["expires_at"]
+            if expires_at is not None and expires_at <= now:
+                changed = True
+                continue
+            if (
+                not _FILE_BROWSER_SHARE_ID_PATTERN.fullmatch(share["share_id"])
+                or share["share_id"] in share_ids
+            ):
+                share["share_id"] = secrets.token_urlsafe(16)
+                while share["share_id"] in share_ids:
+                    share["share_id"] = secrets.token_urlsafe(16)
+                changed = True
+            share_ids.add(share["share_id"])
+            active_shares.append(share)
+            if share["absolute_path"] == target_path:
+                links.append({
+                    "id": share["share_id"],
+                    "expires_at": share["expires_at"],
+                })
+
+        if changed:
+            passcode_data["shares"] = active_shares
+            _store_root_passcode_data(FILE_BROWSER_ROOT / root_name, passcode_data)
+
+    response = jsonify({"shares": links})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@file_browser_blueprint.route(
+    "/file-browser-shares/<root_name>/<share_id>",
+    methods=["DELETE"],
+)
+def delete_file_browser_share(root_name: str, share_id: str) -> Response:
+    _require_file_browser_share_access(root_name)
+    if not _FILE_BROWSER_SHARE_ID_PATTERN.fullmatch(share_id):
+        abort(404)
+    relative_path = request.args.get("relative_path", "")
+    _, target = _resolve_file_browser_share_target(root_name, relative_path)
+    target_path = str(target)
+
+    with _file_browser_share_lock:
+        passcode_data = _get_root_passcode_data(root_name)
+        if passcode_data is None:
+            abort(404)
+        remaining_shares = [
+            share
+            for share in passcode_data["shares"]
+            if not (
+                share["share_id"] == share_id
+                and share["absolute_path"] == target_path
+            )
+        ]
+        if len(remaining_shares) == len(passcode_data["shares"]):
+            abort(404)
+        passcode_data["shares"] = remaining_shares
+        _store_root_passcode_data(FILE_BROWSER_ROOT / root_name, passcode_data)
+
+    response = Response(status=204)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@file_browser_blueprint.route(
+    "/file-browser-share/<root_name>/<token>",
+    methods=["GET"],
+)
+def file_browser_shared_file(root_name: str, token: str) -> Response | WerkzeugResponse:
+    share = _file_browser_share_record(root_name, token)
+    if share is None:
+        abort(404)
+
+    root = FILE_BROWSER_ROOT.resolve()
+    target = Path(share["absolute_path"])
+    if not target.is_absolute():
+        abort(404)
+    try:
+        resolved_target = target.resolve(strict=True)
+        relative_target = resolved_target.relative_to(root)
+    except (OSError, ValueError):
+        abort(404)
+    if (
+        resolved_target != target
+        or not resolved_target.is_file()
+        or not relative_target.parts
+        or relative_target.parts[0] != root_name
+        or FILE_BROWSER_PASSCODE_HASH_FILENAME in relative_target.parts
+        or FILE_BROWSER_UPLOAD_STAGING_DIRECTORY in relative_target.parts
+    ):
+        abort(404)
+
+    response = send_from_directory(
+        str(root),
+        relative_target.as_posix(),
+        as_attachment=True,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
     return response
 
 
