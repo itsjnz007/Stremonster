@@ -2039,10 +2039,6 @@
     {% if view_mode == "browser" and request.args.get("after_unlock") == "1" %}
         <script>
             (() => {
-                if ("scrollRestoration" in window.history) {
-                    window.history.scrollRestoration = "manual";
-                }
-
                 const resetScroll = () => window.scrollTo(0, 0);
                 resetScroll();
                 window.addEventListener("load", resetScroll, { once: true });
