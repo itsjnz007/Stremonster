@@ -1996,29 +1996,43 @@
             const visualViewport = window.visualViewport;
             if (visualViewport) {
                 const syncMobileNavigation = () => {
+                    const rootStyle = document.documentElement.style;
+                    if (visualViewport.scale <= 1.01) {
+                        rootStyle.removeProperty("--mobile-nav-left");
+                        rootStyle.removeProperty("--mobile-nav-width");
+                        rootStyle.removeProperty("--mobile-nav-bottom");
+                        return;
+                    }
+
                     const viewportBottom = visualViewport.offsetTop + visualViewport.height;
                     const bottomOffset = Math.max(
                         0,
-                        document.documentElement.clientHeight - viewportBottom,
+                        window.innerHeight - viewportBottom,
                     );
-                    document.documentElement.style.setProperty(
+                    rootStyle.setProperty(
                         "--mobile-nav-left",
                         `${visualViewport.offsetLeft}px`,
                     );
-                    document.documentElement.style.setProperty(
+                    rootStyle.setProperty(
                         "--mobile-nav-width",
                         `${visualViewport.width}px`,
                     );
-                    document.documentElement.style.setProperty(
+                    rootStyle.setProperty(
                         "--mobile-nav-bottom",
                         `${bottomOffset}px`,
                     );
                 };
+                const scheduleMobileNavigationSync = () => {
+                    window.requestAnimationFrame(syncMobileNavigation);
+                };
 
-                visualViewport.addEventListener("resize", syncMobileNavigation);
-                visualViewport.addEventListener("scroll", syncMobileNavigation);
-                window.addEventListener("resize", syncMobileNavigation);
-                syncMobileNavigation();
+                visualViewport.addEventListener("resize", scheduleMobileNavigationSync);
+                visualViewport.addEventListener("scroll", scheduleMobileNavigationSync);
+                window.addEventListener("resize", scheduleMobileNavigationSync);
+                window.addEventListener("load", scheduleMobileNavigationSync);
+                window.addEventListener("pageshow", scheduleMobileNavigationSync);
+                scheduleMobileNavigationSync();
+                window.requestAnimationFrame(scheduleMobileNavigationSync);
             }
         })();
     </script>
