@@ -29,6 +29,10 @@ FILE_BROWSER_ADMIN_PASSCODE=choose-a-strong-admin-passcode
 FILE_BROWSER_SESSION_SECRET=paste-a-generated-random-secret-here
 ```
 
+On mobile, file browser navigation moves to a horizontally scrollable bottom
+bar. The file browser can also be installed as a portrait-mode PWA from the
+browser's install or add-to-home-screen option.
+
 Root folders are stored under `app/core/uploads` by default. Change
 `FILE_BROWSER_ROOT` in `app/config.py` or set the `FILE_BROWSER_ROOT`
 environment variable to use another directory.

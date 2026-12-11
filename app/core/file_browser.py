@@ -695,6 +695,58 @@ def cancel_file_browser_upload(upload_id: str) -> Response:
     return response
 
 
+@file_browser_blueprint.route("/file-browser.webmanifest")
+def file_browser_manifest() -> Response:
+    start_url = url_for(".browse_files", relative_path="")
+    response = jsonify({
+        "id": start_url,
+        "name": "Stremonster Files",
+        "short_name": "Files",
+        "description": "Browse and manage protected Stremonster files.",
+        "start_url": start_url,
+        "scope": start_url,
+        "display": "standalone",
+        "orientation": "portrait",
+        "background_color": "#f8fafd",
+        "theme_color": "#1a73e8",
+        "icons": [
+            {
+                "src": url_for(".file_browser_icon", size=192),
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": url_for(".file_browser_icon", size=512),
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any maskable",
+            },
+        ],
+    })
+    response.mimetype = "application/manifest+json"
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return response
+
+
+@file_browser_blueprint.route("/file-browser-icon/<int:size>.png")
+def file_browser_icon(size: int) -> WerkzeugResponse:
+    icon_filename = {
+        180: "file_browser_icon_180.png",
+        192: "file_browser_icon_192.png",
+        512: "file_browser_icon_512.png",
+    }.get(size)
+    if icon_filename is None:
+        abort(404)
+    response = send_from_directory(
+        Path(__file__).resolve().parent,
+        icon_filename,
+        mimetype="image/png",
+    )
+    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
 @file_browser_blueprint.route("/file-browser-download-manifests", methods=["POST"])
 def file_browser_download_manifest() -> Response:
     relative_paths = request.form.getlist("paths")

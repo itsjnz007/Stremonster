@@ -2,7 +2,16 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#1a73e8">
+    <meta name="application-name" content="Stremonster Files">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Stremonster Files">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="{{ url_for('file_browser.file_browser_manifest') }}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('file_browser.file_browser_icon', size=192) }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('file_browser.file_browser_icon', size=180) }}">
     <title>{% if view_mode == "landing" %}Home{% elif view_mode == "unlock" %}{{ current_root }}{% else %}{{ current_path.split('/')[-1] if current_path else "Home" }}{% endif %} · Stremonster</title>
     <script>
         (() => {
@@ -760,12 +769,54 @@
         }
 
         @media (max-width: 720px) {
-            .layout { grid-template-columns: 68px minmax(0, 1fr); }
-            .sidebar { padding: 18px 8px; }
-            .brand { justify-content: center; padding: 0; }
-            .brand-name, .nav-label, .sidebar-note { display: none; }
-            .nav-link { justify-content: center; padding: 0; border-radius: 22px; }
-            main { padding: 18px 14px 112px; }
+            .layout {
+                display: block;
+                min-height: 100vh;
+                min-height: 100dvh;
+                padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+            }
+            .sidebar {
+                position: fixed;
+                z-index: 30;
+                inset: auto 0 0;
+                padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+                border-top: 1px solid #e8eaed;
+                border-right: 0;
+                background: #f8fafd;
+            }
+            .brand, .sidebar-note { display: none; }
+            .sidebar nav {
+                display: flex;
+                gap: 4px;
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
+                scrollbar-width: none;
+                -webkit-overflow-scrolling: touch;
+            }
+            .sidebar nav::-webkit-scrollbar { display: none; }
+            .nav-link {
+                display: flex;
+                flex: 0 0 auto;
+                min-width: 68px;
+                min-height: 58px;
+                flex-direction: column;
+                justify-content: center;
+                gap: 3px;
+                padding: 4px 8px;
+                border-radius: 14px;
+                font-size: 11px;
+            }
+            .nav-label {
+                display: block;
+                max-width: 84px;
+                overflow: hidden;
+                font-size: 11px;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            main {
+                padding: calc(18px + env(safe-area-inset-top, 0px)) 14px 24px;
+            }
             .topbar { align-items: flex-start; flex-direction: column; margin-bottom: 22px; }
             .file-picker label, .upload-button { min-height: 38px; padding: 0 12px; }
             .selected-files-preview { width: min(360px, calc(100vw - 96px)); }
@@ -777,7 +828,10 @@
             .file-table th, .file-table td { padding-right: 10px; padding-left: 10px; }
             .file-table th:first-child, .file-table td:first-child { padding-left: 14px; }
             .hide-small { display: none; }
-            .floating-actions { right: 16px; bottom: 16px; }
+            .floating-actions {
+                right: 16px;
+                bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+            }
             .floating-plus { width: 56px; height: 56px; }
         }
 
@@ -896,6 +950,12 @@
         html[data-theme="dark"] .setup-notice { color: #fdd663; }
         html[data-theme="dark"] .theme-storage-error { color: #f2b8b5; }
         html[data-theme="dark"] .theme-switch-track { background: #5f6368; }
+        @media (max-width: 720px) {
+            html[data-theme="dark"] .sidebar {
+                border-top-color: #303238;
+                background: #17191c;
+            }
+        }
     </style>
 </head>
 <body>
@@ -1360,6 +1420,10 @@
         <script>
             const floatingMenu = document.getElementById("floating-menu");
             const floatingPlus = document.getElementById("floating-plus");
+            const activeSidebarLink = document.querySelector(".sidebar nav .nav-link.active");
+            if (activeSidebarLink && window.matchMedia("(max-width: 720px)").matches) {
+                activeSidebarLink.scrollIntoView({ block: "nearest", inline: "center" });
+            }
 
             function setFloatingMenuOpen(isOpen) {
                 floatingMenu.hidden = !isOpen;

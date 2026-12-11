@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#1a73e8"/>
+  <path
+    d="M7.2 18.5h10.2a4.1 4.1 0 0 0 .4-8.2A6.2 6.2 0 0 0 6 8.7a4.9 4.9 0 0 0 1.2 9.8Z"
+    fill="none"
+    stroke="#fff"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="1.8"
+    transform="translate(16 40) scale(20)"
+  />
+</svg>
