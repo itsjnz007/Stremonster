@@ -3,27 +3,43 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#1a73e8">
+    <meta name="theme-color" content="#f8fafd">
     <meta name="application-name" content="Stremonster Files">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Stremonster Files">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="mobile-web-app-capable" content="yes">
-    <link rel="manifest" href="{{ url_for('file_browser.file_browser_manifest_v7') }}">
-    <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('file_browser.file_browser_icon_v7', size=192) }}">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('file_browser.file_browser_icon_v7', size=180) }}">
-    <title>{% if view_mode == "landing" %}Home{% elif view_mode == "unlock" %}{{ current_root }}{% else %}{{ current_path.split('/')[-1] if current_path else "Home" }}{% endif %} · Stremonster</title>
     <script>
         (() => {
+            const themeKey = "stremonster-file-browser-theme";
+            let theme = "light";
             try {
-                if (window.localStorage.getItem("stremonster-file-browser-theme") === "dark") {
-                    document.documentElement.dataset.theme = "dark";
-                }
+                theme = window.localStorage.getItem(themeKey) === "dark" ? "dark" : "light";
             } catch (error) {
                 console.error("Could not read the saved file browser theme.", error);
             }
+
+            document.documentElement.dataset.theme = theme;
+            document.querySelector('meta[name="theme-color"]').content =
+                theme === "dark" ? "#17191c" : "#f8fafd";
+            document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content =
+                theme === "dark" ? "black-translucent" : "default";
+
+            const manifestLink = document.createElement("link");
+            manifestLink.rel = "manifest";
+            manifestLink.dataset.lightHref =
+                "{{ url_for('file_browser.file_browser_manifest_v8_light') }}";
+            manifestLink.dataset.darkHref =
+                "{{ url_for('file_browser.file_browser_manifest_v8_dark') }}";
+            manifestLink.href = theme === "dark"
+                ? manifestLink.dataset.darkHref
+                : manifestLink.dataset.lightHref;
+            document.head.append(manifestLink);
         })();
     </script>
+    <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('file_browser.file_browser_icon_v7', size=192) }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('file_browser.file_browser_icon_v7', size=180) }}">
+    <title>{% if view_mode == "landing" %}Home{% elif view_mode == "unlock" %}{{ current_root }}{% else %}{{ current_path.split('/')[-1] if current_path else "Home" }}{% endif %} · Stremonster</title>
     <style>
         :root {
             color-scheme: light;
@@ -779,6 +795,10 @@
                 position: fixed;
                 z-index: 30;
                 inset: auto 0 0;
+                left: var(--mobile-nav-left, 0px);
+                right: auto;
+                bottom: var(--mobile-nav-bottom, 0px);
+                width: var(--mobile-nav-width, 100%);
                 padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
                 border-top: 1px solid #e8eaed;
                 border-right: 0;
@@ -820,6 +840,9 @@
             .topbar { align-items: flex-start; flex-direction: column; margin-bottom: 22px; }
             .file-picker label, .upload-button { min-height: 38px; padding: 0 12px; }
             .selected-files-preview { width: min(360px, calc(100vw - 96px)); }
+            .root-list-item { flex-wrap: wrap; }
+            .root-list-item > a { flex: 1 1 200px; }
+            .root-list-actions { margin-left: auto; }
             .root-grid { grid-template-columns: 1fr; }
             .card-heading { flex-wrap: wrap; gap: 8px; padding: 8px 14px; }
             .card-heading-actions, .selection-actions { flex-wrap: wrap; gap: 6px; }
@@ -838,7 +861,7 @@
         html[data-theme="dark"] {
             color-scheme: dark;
             color: #e8eaed;
-            background: #131416;
+            background: #17191c;
         }
 
         html[data-theme="dark"] body,
@@ -1939,7 +1962,19 @@
             const themeStorageError = document.getElementById("theme-storage-error");
 
             function applyTheme(theme) {
-                document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
+                const selectedTheme = theme === "dark" ? "dark" : "light";
+                document.documentElement.dataset.theme = selectedTheme;
+                document.querySelector('meta[name="theme-color"]').content =
+                    selectedTheme === "dark" ? "#17191c" : "#f8fafd";
+                document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content =
+                    selectedTheme === "dark" ? "black-translucent" : "default";
+
+                const manifestLink = document.querySelector('link[rel="manifest"]');
+                if (manifestLink) {
+                    manifestLink.href = selectedTheme === "dark"
+                        ? manifestLink.dataset.darkHref
+                        : manifestLink.dataset.lightHref;
+                }
             }
 
             if (themeToggle) {
@@ -1965,6 +2000,34 @@
                     }
                 }
             });
+
+            const visualViewport = window.visualViewport;
+            if (visualViewport) {
+                const syncMobileNavigation = () => {
+                    const viewportBottom = visualViewport.offsetTop + visualViewport.height;
+                    const bottomOffset = Math.max(
+                        0,
+                        document.documentElement.clientHeight - viewportBottom,
+                    );
+                    document.documentElement.style.setProperty(
+                        "--mobile-nav-left",
+                        `${visualViewport.offsetLeft}px`,
+                    );
+                    document.documentElement.style.setProperty(
+                        "--mobile-nav-width",
+                        `${visualViewport.width}px`,
+                    );
+                    document.documentElement.style.setProperty(
+                        "--mobile-nav-bottom",
+                        `${bottomOffset}px`,
+                    );
+                };
+
+                visualViewport.addEventListener("resize", syncMobileNavigation);
+                visualViewport.addEventListener("scroll", syncMobileNavigation);
+                window.addEventListener("resize", syncMobileNavigation);
+                syncMobileNavigation();
+            }
         })();
     </script>
     <script>

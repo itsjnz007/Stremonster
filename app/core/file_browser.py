@@ -704,7 +704,18 @@ def cancel_file_browser_upload(upload_id: str) -> Response:
     "/file-browser-v7.webmanifest",
     endpoint="file_browser_manifest_v7",
 )
-def file_browser_manifest() -> Response:
+@file_browser_blueprint.route(
+    "/file-browser-v8-light.webmanifest",
+    defaults={"theme": "light"},
+    endpoint="file_browser_manifest_v8_light",
+)
+@file_browser_blueprint.route(
+    "/file-browser-v8-dark.webmanifest",
+    defaults={"theme": "dark"},
+    endpoint="file_browser_manifest_v8_dark",
+)
+def file_browser_manifest(theme: str = "light") -> Response:
+    theme_color = "#17191c" if theme == "dark" else "#f8fafd"
     start_url = url_for(".browse_files", relative_path="")
     response = jsonify({
         "id": start_url,
@@ -715,8 +726,8 @@ def file_browser_manifest() -> Response:
         "scope": start_url,
         "display": "standalone",
         "orientation": "portrait",
-        "background_color": "#f8fafd",
-        "theme_color": "#1a73e8",
+        "background_color": theme_color,
+        "theme_color": theme_color,
         "icons": [
             {
                 "src": url_for(".file_browser_icon_v7", size=192),
