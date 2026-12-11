@@ -492,16 +492,20 @@ def _authorize_file_browser_upload_session(
 ) -> Path:
     root, target = _resolve_file_browser_path(upload_session["relative_directory"])
     relative_target = target.relative_to(root)
+    root_passcode_hash = _get_root_passcode_hash(upload_session["root_name"])
     if (
         target == root
         or not target.is_dir()
         or not relative_target.parts
         or relative_target.parts[0] != upload_session["root_name"]
         or (root / upload_session["relative_directory"]).is_symlink()
-        or _get_root_passcode_hash(upload_session["root_name"]) is None
+        or root_passcode_hash is None
     ):
         abort(404)
-    if not _is_root_authorized(upload_session["root_name"]):
+    if (
+        not _is_root_unprotected(root_passcode_hash)
+        and not _is_root_authorized(upload_session["root_name"])
+    ):
         abort(403)
     return target
 
@@ -547,9 +551,13 @@ def create_file_browser_upload_session() -> tuple[Response, int] | Response:
         abort(404)
 
     root_name = relative_target.parts[0]
-    if _get_root_passcode_hash(root_name) is None:
+    root_passcode_hash = _get_root_passcode_hash(root_name)
+    if root_passcode_hash is None:
         abort(404)
-    if not _is_root_authorized(root_name):
+    if (
+        not _is_root_unprotected(root_passcode_hash)
+        and not _is_root_authorized(root_name)
+    ):
         abort(403)
 
     destination = target / filename
