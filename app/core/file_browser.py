@@ -739,7 +739,7 @@ def file_browser_icon(size: int) -> WerkzeugResponse:
     if icon_filename is None:
         abort(404)
     response = send_from_directory(
-        Path(__file__).resolve().parent,
+        Path(__file__).resolve().parent / "res",
         icon_filename,
         mimetype="image/png",
     )
