@@ -1,0 +1,1729 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% if view_mode == "landing" %}Home{% elif view_mode == "unlock" %}{{ current_root }}{% else %}{{ current_path.split('/')[-1] if current_path else "Home" }}{% endif %} · Stremonster</title>
+    <script>
+        (() => {
+            try {
+                if (window.localStorage.getItem("stremonster-file-browser-theme") === "dark") {
+                    document.documentElement.dataset.theme = "dark";
+                }
+            } catch (error) {
+                console.error("Could not read the saved file browser theme.", error);
+            }
+        })();
+    </script>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Google Sans", "Segoe UI", Arial, sans-serif;
+            color: #202124;
+            background: #f8fafd;
+            font-synthesis: none;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            min-width: 320px;
+            min-height: 100vh;
+            margin: 0;
+            background: #f8fafd;
+        }
+
+        button, input { font: inherit; }
+        a { color: inherit; text-decoration: none; }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 248px minmax(0, 1fr);
+            min-height: 100vh;
+        }
+
+        .sidebar {
+            padding: 22px 14px;
+            border-right: 1px solid #e8eaed;
+            background: #f8fafd;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 0 12px;
+            margin-bottom: 32px;
+            color: #3c4043;
+            font-size: 19px;
+            font-weight: 600;
+            letter-spacing: -.3px;
+        }
+
+        .brand-mark {
+            display: grid;
+            width: 34px;
+            height: 34px;
+            place-items: center;
+            border-radius: 11px;
+            color: #fff;
+            background: #4285f4;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            min-height: 44px;
+            padding: 0 16px;
+            border-radius: 0 24px 24px 0;
+            color: #3c4043;
+            font-size: 14px;
+        }
+
+        .nav-link.active {
+            color: #174ea6;
+            background: #d3e3fd;
+            font-weight: 600;
+        }
+
+        .nav-link svg { flex: 0 0 auto; }
+
+        .root-nav-link .nav-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .sidebar-note {
+            margin: 28px 12px 0;
+            color: #80868b;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        .root-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr);
+            align-items: start;
+            gap: 20px;
+        }
+
+        .root-grid-home { grid-template-columns: minmax(0, 1fr); }
+
+        .settings-content { padding: 8px; }
+
+        .theme-setting {
+            display: flex;
+            min-height: 64px;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        .theme-setting:hover { background: #f1f3f4; }
+
+        .theme-setting-copy {
+            display: grid;
+            gap: 5px;
+        }
+
+        .theme-setting-copy strong {
+            color: #202124;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .theme-setting-copy small {
+            color: #5f6368;
+            font-size: 12px;
+        }
+
+        .theme-switch { position: relative; display: inline-flex; flex: 0 0 auto; }
+
+        .theme-switch input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+        }
+
+        .theme-switch-track {
+            width: 42px;
+            height: 24px;
+            border-radius: 12px;
+            background: #dadce0;
+            transition: background .15s ease;
+        }
+
+        .theme-switch-track::before {
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 1px 2px #20212440;
+            content: "";
+            transition: transform .15s ease;
+        }
+
+        .theme-switch input:checked + .theme-switch-track { background: #1a73e8; }
+        .theme-switch input:checked + .theme-switch-track::before { transform: translateX(18px); }
+        .theme-switch input:focus-visible + .theme-switch-track { outline: 2px solid #1a73e8; outline-offset: 3px; }
+
+        .theme-storage-error {
+            margin: 0;
+            padding: 0 14px 12px;
+            color: #b3261e;
+            font-size: 12px;
+        }
+
+        .theme-storage-error[hidden] { display: none; }
+
+        .root-list {
+            margin: 0;
+            padding: 8px;
+            list-style: none;
+        }
+
+        .root-list-item {
+            display: flex;
+            min-height: 58px;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 12px;
+            border-radius: 10px;
+        }
+
+        .root-list-item:hover { background: #f1f3f4; }
+
+        .root-list-item > a {
+            display: flex;
+            min-width: 0;
+            flex: 1;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .root-list-name {
+            flex: 1;
+            overflow: hidden;
+            color: #202124;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .root-list-lock {
+            color: #5f6368;
+            font-size: 12px;
+        }
+
+        .root-list-actions { display: flex; gap: 4px; }
+
+        .root-action-button {
+            min-height: 30px;
+            padding: 0 8px;
+            border: 1px solid #dadce0;
+            border-radius: 15px;
+            color: #1a73e8;
+            background: #fff;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .root-action-button:hover { background: #eef4fe; }
+        .root-action-button.danger { color: #b3261e; }
+        .root-action-button.danger:hover { background: #fce8e6; }
+
+        .root-create-form,
+        .unlock-form {
+            display: grid;
+            gap: 14px;
+            padding: 20px;
+        }
+
+        .root-create-form h2 { margin: 0; color: #202124; font-size: 20px; font-weight: 500; }
+
+        .root-create-form label,
+        .unlock-form label {
+            display: grid;
+            gap: 6px;
+            color: #5f6368;
+            font-size: 13px;
+        }
+
+        .field-help {
+            color: #80868b;
+            font-size: 12px;
+            font-weight: 400;
+        }
+
+        .root-create-form input,
+        .unlock-form input,
+        .folder-name-input {
+            width: 100%;
+            min-height: 42px;
+            padding: 0 12px;
+            border: 1px solid #dadce0;
+            border-radius: 8px;
+            color: #202124;
+            background: #fff;
+        }
+
+        .root-create-form input:focus,
+        .unlock-form input:focus,
+        .folder-name-input:focus {
+            border-color: #1a73e8;
+            outline: 2px solid #d3e3fd;
+        }
+
+        .secondary-button {
+            min-height: 40px;
+            padding: 0 14px;
+            border: 1px solid #dadce0;
+            border-radius: 20px;
+            color: #3c4043;
+            background: #fff;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .secondary-button:hover { background: #f1f3f4; }
+
+        .floating-actions {
+            position: fixed;
+            right: 28px;
+            bottom: 24px;
+            z-index: 20;
+            display: flex;
+            align-items: flex-end;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .floating-menu {
+            display: flex;
+            align-items: flex-end;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .floating-menu[hidden] { display: none; }
+
+        .floating-menu-form { margin: 0; }
+
+        .floating-menu-item {
+            display: inline-flex;
+            min-height: 48px;
+            align-items: center;
+            gap: 12px;
+            padding: 0 18px;
+            border: 1px solid #e0e3e7;
+            border-radius: 16px;
+            color: #3c4043;
+            background: #fff;
+            box-shadow: 0 2px 8px #3c404326;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+
+        .floating-menu-item:hover { background: #f1f3f4; }
+        .floating-menu-item:disabled { cursor: not-allowed; opacity: .55; }
+        .floating-menu-item svg { color: #1a73e8; }
+
+        .floating-plus {
+            display: grid;
+            width: 60px;
+            height: 60px;
+            place-items: center;
+            border: 0;
+            border-radius: 20px;
+            color: #fff;
+            background: #1a73e8;
+            box-shadow: 0 3px 12px #174ea640;
+            cursor: pointer;
+            transition: transform .18s ease, background .18s ease;
+        }
+
+        .floating-plus:hover { background: #1765cc; }
+        .floating-plus[aria-expanded="true"] { transform: rotate(45deg); }
+
+        .setup-notice {
+            margin: 14px 20px 20px;
+            color: #b06000;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        main {
+            min-width: 0;
+            padding: 24px clamp(18px, 4vw, 52px) 112px;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 20px;
+            min-height: 48px;
+            margin-bottom: 28px;
+        }
+
+        .breadcrumbs {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 9px;
+            color: #5f6368;
+            font-size: 14px;
+        }
+
+        .breadcrumbs a:hover { color: #1a73e8; }
+        .breadcrumbs .current { color: #202124; font-weight: 500; }
+        .separator { color: #9aa0a6; }
+
+        .selected-files-preview {
+            width: min(360px, calc(100vw - 32px));
+            max-height: 190px;
+            overflow: hidden;
+            border: 1px solid #dadce0;
+            border-radius: 12px;
+            background: #fff;
+            box-shadow: 0 2px 8px #3c404326;
+        }
+
+        .selected-files-preview[hidden] { display: none; }
+
+        .preview-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 12px;
+            border-bottom: 1px solid #e8eaed;
+            color: #3c4043;
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .clear-selection {
+            padding: 4px 8px;
+            border: 0;
+            border-radius: 6px;
+            color: #1a73e8;
+            background: transparent;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .clear-selection:hover { background: #f1f3f4; }
+
+        .selected-file-list {
+            max-height: 135px;
+            overflow-y: auto;
+            margin: 0;
+            padding: 4px 12px;
+            list-style: none;
+        }
+
+        .selected-file-list li {
+            overflow: hidden;
+            padding: 6px 0;
+            color: #5f6368;
+            font-size: 13px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .file-picker input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            clip-path: inset(50%);
+        }
+
+        .file-picker label,
+        .upload-button {
+            display: inline-flex;
+            min-height: 40px;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 0 16px;
+            border: 1px solid #dadce0;
+            border-radius: 22px;
+            color: #3c4043;
+            background: #fff;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: background .15s ease, box-shadow .15s ease;
+        }
+
+        .file-picker label:hover,
+        .upload-button:hover {
+            background: #f1f3f4;
+            box-shadow: 0 1px 2px #3c404326;
+        }
+
+        .file-picker input:focus-visible + label {
+            outline: 2px solid #1a73e8;
+            outline-offset: 2px;
+        }
+
+        .upload-button {
+            border-color: #1a73e8;
+            color: #fff;
+            background: #1a73e8;
+        }
+
+        .upload-button:hover {
+            border-color: #1765cc;
+            color: #fff;
+            background: #1765cc;
+        }
+
+        .page-heading {
+            margin: 0 0 6px;
+            color: #202124;
+            font-size: clamp(24px, 3vw, 30px);
+            font-weight: 400;
+            letter-spacing: -.5px;
+            overflow-wrap: anywhere;
+        }
+
+        .page-subtitle {
+            margin: 0 0 24px;
+            color: #5f6368;
+            font-size: 14px;
+        }
+
+        .file-card {
+            overflow: hidden;
+            border: 1px solid #e0e3e7;
+            border-radius: 18px;
+            background: #fff;
+        }
+
+        .card-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            min-height: 58px;
+            padding: 0 22px;
+            border-bottom: 1px solid #e8eaed;
+            color: #3c4043;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .root-grid-home .card-heading { font-size: 17px; }
+
+        .card-heading-actions,
+        .selection-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .selection-actions[hidden] { display: none; }
+
+        .selection-count {
+            color: #5f6368;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        .selection-cell { width: 44px; text-align: center; }
+
+        .selection-checkbox {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            accent-color: #1a73e8;
+            cursor: pointer;
+            vertical-align: middle;
+        }
+
+        .file-table {
+            width: 100%;
+            min-width: 760px;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        .table-scroll { overflow-x: auto; }
+
+        .file-table th {
+            height: 46px;
+            padding: 0 18px;
+            border-bottom: 1px solid #e8eaed;
+            color: #5f6368;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .file-table th:first-child,
+        .file-table td:first-child { padding-left: 22px; }
+
+        .file-table td {
+            height: 58px;
+            padding: 8px 18px;
+            border-bottom: 1px solid #f1f3f4;
+            color: #5f6368;
+            font-size: 13px;
+        }
+
+        .file-table tbody tr:last-child td { border-bottom: 0; }
+        .file-table tbody tr:hover { background: #f8fafd; }
+
+        .actions-cell { text-align: right; white-space: nowrap; }
+
+        .entry-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+        }
+
+        .entry-action {
+            display: inline-flex;
+            min-height: 32px;
+            align-items: center;
+            justify-content: center;
+            padding: 0 10px;
+            border: 1px solid #dadce0;
+            border-radius: 16px;
+            color: #1a73e8;
+            background: #fff;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+            text-decoration: none;
+        }
+
+        .entry-action.icon-action {
+            width: 34px;
+            min-width: 34px;
+            height: 34px;
+            min-height: 34px;
+            flex: 0 0 34px;
+            padding: 0;
+            border-color: transparent;
+            border-radius: 50%;
+            background: transparent;
+        }
+
+        .icon-action svg { width: 17px; height: 17px; }
+        .icon-action:focus-visible { outline: 2px solid #1a73e8; outline-offset: 2px; }
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            clip-path: inset(50%);
+        }
+
+        .entry-action:hover { background: #f1f3f4; }
+        .entry-action:disabled { cursor: wait; opacity: .6; }
+
+        .entry-action.danger {
+            border-color: #f4c7c3;
+            color: #b3261e;
+        }
+
+        .entry-action.danger:hover { background: #fce8e6; }
+        .inline-action-form { margin: 0; }
+
+        .download-status {
+            margin: 0 0 18px;
+            padding: 11px 14px;
+            border: 1px solid #d2e3fc;
+            border-radius: 10px;
+            color: #174ea6;
+            background: #e8f0fe;
+            font-size: 13px;
+        }
+
+        .download-status[hidden] { display: none; }
+
+        .rename-dialog {
+            width: min(420px, calc(100vw - 32px));
+            padding: 0;
+            border: 0;
+            border-radius: 18px;
+            box-shadow: 0 8px 32px #20212440;
+        }
+
+        .rename-dialog::backdrop { background: #20212466; }
+
+        .rename-form {
+            display: grid;
+            gap: 16px;
+            padding: 24px;
+        }
+
+        .rename-form h2 {
+            margin: 0;
+            color: #202124;
+            font-size: 20px;
+            font-weight: 500;
+        }
+
+        .rename-form label {
+            display: grid;
+            gap: 8px;
+            color: #5f6368;
+            font-size: 13px;
+        }
+
+        .rename-form input {
+            min-height: 42px;
+            padding: 0 12px;
+            border: 1px solid #dadce0;
+            border-radius: 8px;
+            font: inherit;
+        }
+
+        .rename-form-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+
+        .file-name {
+            display: flex;
+            min-width: 0;
+            align-items: center;
+            gap: 12px;
+            color: #202124;
+            font-size: 14px;
+        }
+
+        .file-name a {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .file-name a:hover { color: #1a73e8; text-decoration: underline; }
+
+        .file-icon {
+            display: grid;
+            width: 34px;
+            height: 34px;
+            flex: 0 0 34px;
+            place-items: center;
+            border-radius: 9px;
+            background: #f1f3f4;
+        }
+
+        .file-icon.folder { background: #fef7e0; }
+        .empty-state {
+            padding: 58px 20px;
+            color: #5f6368;
+            text-align: center;
+        }
+
+        .empty-state strong {
+            display: block;
+            margin-bottom: 8px;
+            color: #3c4043;
+            font-size: 16px;
+            font-weight: 500;
+        }
+
+        .error-message {
+            margin: 0 0 18px;
+            padding: 12px 16px;
+            border: 1px solid #f4c7c3;
+            border-radius: 10px;
+            color: #b3261e;
+            background: #fce8e6;
+            font-size: 14px;
+        }
+
+        @media (max-width: 720px) {
+            .layout { grid-template-columns: 68px minmax(0, 1fr); }
+            .sidebar { padding: 18px 8px; }
+            .brand { justify-content: center; padding: 0; }
+            .brand-name, .nav-label, .sidebar-note { display: none; }
+            .nav-link { justify-content: center; padding: 0; border-radius: 22px; }
+            main { padding: 18px 14px 112px; }
+            .topbar { align-items: flex-start; flex-direction: column; margin-bottom: 22px; }
+            .file-picker label, .upload-button { min-height: 38px; padding: 0 12px; }
+            .selected-files-preview { width: min(360px, calc(100vw - 96px)); }
+            .root-grid { grid-template-columns: 1fr; }
+            .card-heading { flex-wrap: wrap; gap: 8px; padding: 8px 14px; }
+            .card-heading-actions, .selection-actions { flex-wrap: wrap; gap: 6px; }
+            .selection-count { display: none; }
+            .entry-action { padding: 0 8px; }
+            .file-table th, .file-table td { padding-right: 10px; padding-left: 10px; }
+            .file-table th:first-child, .file-table td:first-child { padding-left: 14px; }
+            .hide-small { display: none; }
+            .floating-actions { right: 16px; bottom: 16px; }
+            .floating-plus { width: 56px; height: 56px; }
+        }
+
+        html[data-theme="dark"] {
+            color-scheme: dark;
+            color: #e8eaed;
+            background: #131416;
+        }
+
+        html[data-theme="dark"] body,
+        html[data-theme="dark"] .sidebar {
+            color: #e8eaed;
+            background: #17191c;
+        }
+
+        html[data-theme="dark"] .sidebar { border-right-color: #303238; }
+        html[data-theme="dark"] .brand,
+        html[data-theme="dark"] .nav-link,
+        html[data-theme="dark"] .root-list-name,
+        html[data-theme="dark"] .breadcrumbs .current,
+        html[data-theme="dark"] .page-heading,
+        html[data-theme="dark"] .file-name,
+        html[data-theme="dark"] .empty-state strong,
+        html[data-theme="dark"] .rename-form h2,
+        html[data-theme="dark"] .root-create-form h2,
+        html[data-theme="dark"] .theme-setting-copy strong { color: #e8eaed; }
+
+        html[data-theme="dark"] .nav-link.active {
+            color: #a8c7fa;
+            background: #26364d;
+        }
+
+        html[data-theme="dark"] .sidebar-note,
+        html[data-theme="dark"] .breadcrumbs,
+        html[data-theme="dark"] .root-list-lock,
+        html[data-theme="dark"] .page-subtitle,
+        html[data-theme="dark"] .root-create-form label,
+        html[data-theme="dark"] .unlock-form label,
+        html[data-theme="dark"] .rename-form label,
+        html[data-theme="dark"] .file-table th,
+        html[data-theme="dark"] .file-table td,
+        html[data-theme="dark"] .selected-file-list li,
+        html[data-theme="dark"] .theme-setting-copy small,
+        html[data-theme="dark"] .field-help,
+        html[data-theme="dark"] .empty-state { color: #aeb4bd; }
+
+        html[data-theme="dark"] .file-card,
+        html[data-theme="dark"] .selected-files-preview,
+        html[data-theme="dark"] .rename-dialog {
+            border-color: #34373d;
+            background: #202226;
+            color: #e8eaed;
+        }
+
+        html[data-theme="dark"] .card-heading,
+        html[data-theme="dark"] .preview-heading {
+            border-bottom-color: #34373d;
+            color: #e8eaed;
+        }
+        html[data-theme="dark"] .selection-count { color: #aeb4bd; }
+
+        html[data-theme="dark"] .file-table th,
+        html[data-theme="dark"] .file-table td { border-bottom-color: #303238; }
+        html[data-theme="dark"] .file-table tbody tr:hover,
+        html[data-theme="dark"] .root-list-item:hover,
+        html[data-theme="dark"] .theme-setting:hover { background: #292c31; }
+
+        html[data-theme="dark"] .root-action-button,
+        html[data-theme="dark"] .secondary-button,
+        html[data-theme="dark"] .file-picker label,
+        html[data-theme="dark"] .entry-action,
+        html[data-theme="dark"] .floating-menu-item {
+            border-color: #454a52;
+            color: #a8c7fa;
+            background: #24272b;
+        }
+
+        html[data-theme="dark"] .root-action-button:hover,
+        html[data-theme="dark"] .secondary-button:hover,
+        html[data-theme="dark"] .file-picker label:hover,
+        html[data-theme="dark"] .entry-action:hover,
+        html[data-theme="dark"] .floating-menu-item:hover { background: #30343a; }
+
+        html[data-theme="dark"] .entry-action.icon-action {
+            border-color: transparent;
+            background: transparent;
+        }
+        html[data-theme="dark"] .entry-action.icon-action:hover { background: #30343a; }
+
+        html[data-theme="dark"] .root-action-button.danger,
+        html[data-theme="dark"] .entry-action.danger { color: #f2b8b5; }
+
+        html[data-theme="dark"] .root-create-form input,
+        html[data-theme="dark"] .unlock-form input,
+        html[data-theme="dark"] .folder-name-input,
+        html[data-theme="dark"] .rename-form input {
+            border-color: #454a52;
+            color: #e8eaed;
+            background: #17191c;
+        }
+
+        html[data-theme="dark"] .root-create-form input:focus,
+        html[data-theme="dark"] .unlock-form input:focus,
+        html[data-theme="dark"] .folder-name-input:focus,
+        html[data-theme="dark"] .rename-form input:focus {
+            border-color: #8ab4f8;
+            outline-color: #35465f;
+        }
+
+        html[data-theme="dark"] .file-icon { background: #292c31; }
+        html[data-theme="dark"] .file-icon.folder { background: #3b3420; }
+        html[data-theme="dark"] .clear-selection { color: #a8c7fa; }
+        html[data-theme="dark"] .clear-selection:hover { background: #30343a; }
+        html[data-theme="dark"] .download-status { border-color: #35465f; color: #c2d7ff; background: #202b3c; }
+        html[data-theme="dark"] .error-message { border-color: #5f3434; color: #f2b8b5; background: #352323; }
+        html[data-theme="dark"] .setup-notice { color: #fdd663; }
+        html[data-theme="dark"] .theme-storage-error { color: #f2b8b5; }
+        html[data-theme="dark"] .theme-switch-track { background: #5f6368; }
+    </style>
+</head>
+<body>
+    <div class="layout">
+        <aside class="sidebar">
+            <a class="brand" href="{{ url_for('file_browser.browse_files', relative_path='') }}">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+                        <path d="M7.2 18.5h10.2a4.1 4.1 0 0 0 .4-8.2A6.2 6.2 0 0 0 6 8.7a4.9 4.9 0 0 0 1.2 9.8Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
+                <span class="brand-name">Stremonster</span>
+            </a>
+            <nav aria-label="Main navigation">
+                <a class="nav-link{% if view_mode == 'landing' %} active{% endif %}" href="{{ url_for('file_browser.browse_files', relative_path='') }}"{% if view_mode == 'landing' %} aria-current="page"{% endif %}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2v-9Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="nav-label">Home</span>
+                </a>
+                {% for root_directory in root_directories %}
+                    <a class="nav-link root-nav-link{% if current_root == root_directory.name %} active{% endif %}" href="{{ url_for('file_browser.browse_files', relative_path=root_directory.path) }}"{% if current_root == root_directory.name %} aria-current="page"{% endif %}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                        </svg>
+                        <span class="nav-label">{{ root_directory.name }}</span>
+                    </a>
+                {% endfor %}
+            </nav>
+            <p class="sidebar-note">Lock a folder when you're finished. Home locks all folders.</p>
+        </aside>
+
+        <main>
+            {% if view_mode == 'landing' %}
+                <header class="topbar">
+                    <nav class="breadcrumbs" aria-label="Breadcrumb"><span class="current">Home</span></nav>
+                </header>
+                <h1 class="page-heading">Home</h1>
+                <p class="page-subtitle">Choose a protected folder or create a new one.</p>
+
+                {% if error %}
+                    <p class="error-message" role="alert">{{ error }}</p>
+                {% endif %}
+
+                {% if not admin_configured or not session_configured %}
+                    <p class="setup-notice">
+                        Configure FILE_BROWSER_ADMIN_PASSCODE and FILE_BROWSER_SESSION_SECRET in the environment to enable root creation.
+                    </p>
+                {% endif %}
+
+                <div class="root-grid root-grid-home">
+                    <section class="file-card" aria-label="Root folders">
+                        <div class="card-heading"><span>Root folders</span></div>
+                        {% if root_directories %}
+                            <ul class="root-list">
+                                {% for root_directory in root_directories %}
+                                    <li class="root-list-item">
+                                        <a href="{{ url_for('file_browser.browse_files', relative_path=root_directory.path) }}">
+                                            <span class="file-icon folder" aria-hidden="true">
+                                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                                                    <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" fill="#fbbc04" stroke="#d99a00" stroke-width="1.2" stroke-linejoin="round"/>
+                                                </svg>
+                                            </span>
+                                            <span class="root-list-name">{{ root_directory.name }}</span>
+                                            <span class="root-list-lock">Passcode</span>
+                                        </a>
+                                        <div class="root-list-actions">
+                                            <button class="root-action-button root-rename-button" type="button" data-root-name="{{ root_directory.name }}">Rename</button>
+                                            <button class="root-action-button danger root-delete-button" type="button" data-root-name="{{ root_directory.name }}">Delete</button>
+                                        </div>
+                                    </li>
+                                {% endfor %}
+                            </ul>
+                        {% else %}
+                            <div class="empty-state">
+                                <strong>No root folders yet</strong>
+                                Create one to get started.
+                            </div>
+                        {% endif %}
+                    </section>
+
+                    <section class="file-card" aria-label="Settings">
+                        <div class="card-heading"><span>Settings</span></div>
+                        <div class="settings-content">
+                            <label class="theme-setting" for="dark-mode-toggle">
+                                <span class="theme-setting-copy">
+                                    <strong>Dark mode</strong>
+                                    <small>Use a dark appearance across the file browser.</small>
+                                </span>
+                                <span class="theme-switch">
+                                    <input id="dark-mode-toggle" type="checkbox" aria-label="Enable dark mode">
+                                    <span class="theme-switch-track" aria-hidden="true"></span>
+                                </span>
+                            </label>
+                            <p id="theme-storage-error" class="theme-storage-error" role="status" hidden>
+                                Could not save this preference in browser storage.
+                            </p>
+                        </div>
+                    </section>
+                </div>
+
+                {% if admin_configured and session_configured %}
+                    <dialog id="create-root-dialog" class="rename-dialog">
+                        <form class="root-create-form" method="post">
+                            <input type="hidden" name="action" value="create_root">
+                            <h2>Create a root folder</h2>
+                            <label>
+                                Folder name
+                                <input name="root_name" maxlength="100" required autocomplete="off">
+                            </label>
+                            <label>
+                                Folder passcode
+                                <input name="root_passcode" type="password" required autocomplete="new-password">
+                            </label>
+                            <label>
+                                Admin passcode
+                                <input name="admin_passcode" type="password" required autocomplete="current-password">
+                                <small class="field-help">Enter the .env value without its surrounding quotes.</small>
+                            </label>
+                            <div class="rename-form-actions">
+                                <button class="secondary-button" type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+                                <button class="upload-button" type="submit">Create root folder</button>
+                            </div>
+                        </form>
+                    </dialog>
+                {% endif %}
+
+                <dialog id="root-action-dialog" class="rename-dialog">
+                    <form id="root-action-form" class="rename-form" method="post">
+                        <input id="root-action-name" type="hidden" name="root_name">
+                        <input id="root-action-type" type="hidden" name="action">
+                        <h2 id="root-action-title"></h2>
+                        <p id="root-action-description" class="page-subtitle"></p>
+                        <div id="root-rename-field">
+                            <label for="root-new-name">
+                                New folder name
+                                <input id="root-new-name" name="new_name" maxlength="100">
+                            </label>
+                        </div>
+                        <label for="root-action-passcode">
+                            Root or admin passcode
+                            <input id="root-action-passcode" name="passcode" type="password" required autocomplete="current-password">
+                        </label>
+                        <div class="rename-form-actions">
+                            <button id="cancel-root-action" class="secondary-button" type="button">Cancel</button>
+                            <button id="submit-root-action" class="upload-button" type="submit"></button>
+                        </div>
+                    </form>
+                </dialog>
+            {% elif view_mode == 'unlock' %}
+                <header class="topbar">
+                    <nav class="breadcrumbs" aria-label="Breadcrumb">
+                        <a href="{{ url_for('file_browser.browse_files', relative_path='') }}">Home</a>
+                        <span class="separator" aria-hidden="true">›</span>
+                        <span class="current">{{ current_root }}</span>
+                    </nav>
+                </header>
+                <h1 class="page-heading">{{ current_root }}</h1>
+                <p class="page-subtitle">Enter this folder's passcode or the administrator passcode.</p>
+                {% if error %}
+                    <p class="error-message" role="alert">{{ error }}</p>
+                {% endif %}
+
+                <section class="file-card unlock-card" aria-label="Unlock root folder">
+                    <div class="card-heading"><span>Passcode required</span></div>
+                    {% if session_configured %}
+                        <form class="unlock-form" method="post">
+                            <input type="hidden" name="action" value="unlock_root">
+                            <label>
+                                Passcode
+                                <input name="passcode" type="password" required autocomplete="current-password" autofocus>
+                            </label>
+                            <button class="upload-button" type="submit">Unlock folder</button>
+                        </form>
+                    {% else %}
+                        <p class="setup-notice">Configure FILE_BROWSER_SESSION_SECRET in the environment before unlocking protected folders.</p>
+                    {% endif %}
+                </section>
+            {% else %}
+                <header class="topbar">
+                    <nav class="breadcrumbs" aria-label="Breadcrumb">
+                        <a href="{{ url_for('file_browser.browse_files', relative_path='') }}">Home</a>
+                        {% set breadcrumb_path = namespace(value='') %}
+                        {% for segment in current_path.split('/') %}
+                            {% set breadcrumb_path.value = (breadcrumb_path.value ~ '/' ~ segment).lstrip('/') %}
+                            <span class="separator" aria-hidden="true">›</span>
+                            {% if loop.last %}
+                                <span class="current">{{ segment }}</span>
+                            {% else %}
+                                <a href="{{ url_for('file_browser.browse_files', relative_path=breadcrumb_path.value) }}">{{ segment }}</a>
+                            {% endif %}
+                        {% endfor %}
+                    </nav>
+                </header>
+
+                <h1 class="page-heading">{{ current_path.split('/')[-1] }}</h1>
+                <p class="page-subtitle">Browse and manage files here. Returning to Home locks all root folders.</p>
+                <p id="directory-download-status" class="download-status" role="status" aria-live="polite" hidden></p>
+
+                {% if error %}
+                    <p class="error-message" role="alert">{{ error }}</p>
+                {% endif %}
+
+                <section class="file-card" aria-label="Files">
+                    <div class="card-heading">
+                        <span>Files</span>
+                        <div class="card-heading-actions">
+                            <a id="back-to-parent" href="{{ url_for('file_browser.browse_files', relative_path=parent_path) }}">Back to parent</a>
+                            <div id="selection-actions" class="selection-actions" hidden>
+                                <span id="selection-count" class="selection-count" aria-live="polite">0 selected</span>
+                                <button
+                                    id="download-selected"
+                                    class="entry-action zip-download-button"
+                                    type="button"
+                                    data-start-url="{{ url_for('file_browser.start_file_browser_directory_download') }}"
+                                >Download ZIP</button>
+                                <button id="delete-selected" class="entry-action danger" type="button">Delete</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-scroll">
+                        <table class="file-table">
+                            <thead>
+                                <tr>
+                                    <th class="selection-cell">
+                                        <input id="select-all-items" class="selection-checkbox" type="checkbox" aria-label="Select all items">
+                                    </th>
+                                    <th scope="col">Name</th>
+                                    <th class="hide-small" scope="col">Type</th>
+                                    <th scope="col">Size</th>
+                                    <th class="actions-cell" scope="col">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for entry in entries %}
+                                    <tr>
+                                        <td class="selection-cell">
+                                            <input
+                                                class="selection-checkbox item-selection"
+                                                type="checkbox"
+                                                value="{{ entry.path }}"
+                                                data-entry-name="{{ entry.name }}"
+                                                aria-label="Select {{ entry.name }}"
+                                            >
+                                        </td>
+                                        <td>
+                                            <div class="file-name">
+                                                <span class="file-icon{% if entry.is_directory %} folder{% endif %}" aria-hidden="true">
+                                                    {% if entry.is_directory %}
+                                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                                                            <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" fill="#fbbc04" stroke="#d99a00" stroke-width="1.2" stroke-linejoin="round"/>
+                                                        </svg>
+                                                    {% else %}
+                                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                                                            <path d="M6 3.8h7l5 5v11.4H6V3.8Z" fill="#fff" stroke="#7b8188" stroke-width="1.5" stroke-linejoin="round"/>
+                                                            <path d="M13 4v5h5" stroke="#7b8188" stroke-width="1.5" stroke-linejoin="round"/>
+                                                            <path d="M8.5 13h7m-7 3h7" stroke="#7b8188" stroke-width="1.4" stroke-linecap="round"/>
+                                                        </svg>
+                                                    {% endif %}
+                                                </span>
+                                                <a href="{{ url_for('file_browser.browse_files', relative_path=entry.path) }}">{{ entry.name }}</a>
+                                            </div>
+                                        </td>
+                                        <td class="hide-small">{{ "Folder" if entry.is_directory else "File" }}</td>
+                                        <td>
+                                            {% if entry.is_directory %}
+                                                —
+                                            {% elif entry.size >= 1073741824 %}
+                                                {{ "%.1f"|format(entry.size / 1073741824) }} GB
+                                            {% elif entry.size >= 1048576 %}
+                                                {{ "%.1f"|format(entry.size / 1048576) }} MB
+                                            {% elif entry.size >= 1024 %}
+                                                {{ "%.1f"|format(entry.size / 1024) }} KB
+                                            {% else %}
+                                                {{ entry.size }} B
+                                            {% endif %}
+                                        </td>
+                                        <td class="actions-cell">
+                                            <div class="entry-actions">
+                                                {% if entry.is_directory %}
+                                                    <button
+                                                        class="entry-action icon-action directory-download-button zip-download-button"
+                                                        type="button"
+                                                        data-entry-name="{{ entry.name }}"
+                                                        data-entry-path="{{ entry.path }}"
+                                                        data-start-url="{{ url_for('file_browser.start_file_browser_directory_download') }}"
+                                                        aria-label="Download ZIP {{ entry.name }}"
+                                                        title="Download ZIP"
+                                                    >
+                                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                            <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 16v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                                                        </svg>
+                                                        <span class="sr-only">Download ZIP</span>
+                                                    </button>
+                                                {% else %}
+                                                    <a
+                                                        class="entry-action icon-action"
+                                                        href="{{ url_for('file_browser.browse_files', relative_path=entry.path) }}"
+                                                        aria-label="Download {{ entry.name }}"
+                                                        title="Download"
+                                                    >
+                                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                            <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 16v3h14v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                                                        </svg>
+                                                        <span class="sr-only">Download</span>
+                                                    </a>
+                                                {% endif %}
+                                                <button
+                                                    class="entry-action icon-action rename-button"
+                                                    type="button"
+                                                    data-entry-name="{{ entry.name }}"
+                                                    aria-label="Rename {{ entry.name }}"
+                                                    title="Rename"
+                                                >
+                                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                        <path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                                                    </svg>
+                                                    <span class="sr-only">Rename</span>
+                                                </button>
+                                                <form class="inline-action-form delete-form" method="post">
+                                                    <input type="hidden" name="action" value="delete_entry">
+                                                    <input type="hidden" name="entry_name" value="{{ entry.name }}">
+                                                    <button
+                                                        class="entry-action icon-action danger delete-button"
+                                                        type="submit"
+                                                        data-entry-name="{{ entry.name }}"
+                                                        aria-label="Delete {{ entry.name }}"
+                                                        title="Delete"
+                                                    >
+                                                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                            <path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                                                        </svg>
+                                                        <span class="sr-only">Delete</span>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% else %}
+                                    <tr>
+                                        <td colspan="5">
+                                            <div class="empty-state">
+                                                <strong>This folder is empty</strong>
+                                                Use the add button to upload files or create a subfolder.
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+                <form id="bulk-delete-form" method="post" hidden>
+                    <input type="hidden" name="action" value="delete_entries">
+                    <div id="bulk-delete-inputs"></div>
+                </form>
+
+                <dialog id="upload-dialog" class="rename-dialog">
+                    <form id="upload-form" class="rename-form" method="post" enctype="multipart/form-data">
+                        <input type="hidden" name="action" value="upload">
+                        <h2>Upload files</h2>
+                        <span class="file-picker">
+                            <input id="file" name="file" type="file" multiple required>
+                            <label for="file">Choose files</label>
+                        </span>
+                        <div id="selected-files-preview" class="selected-files-preview" aria-live="polite" hidden>
+                            <div class="preview-heading">
+                                <span id="selected-file-count"></span>
+                                <button id="clear-selection" class="clear-selection" type="button">Clear</button>
+                            </div>
+                            <ul id="selected-file-list" class="selected-file-list"></ul>
+                        </div>
+                        <div class="rename-form-actions">
+                            <button class="secondary-button" type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+                            <button class="upload-button" type="submit">Upload</button>
+                        </div>
+                    </form>
+                </dialog>
+
+                <dialog id="folder-dialog" class="rename-dialog">
+                    <form class="rename-form" method="post">
+                        <input type="hidden" name="action" value="create_subdirectory">
+                        <h2>Create a folder</h2>
+                        <label for="folder-name">Folder name</label>
+                        <input id="folder-name" class="folder-name-input" name="folder_name" maxlength="100" required autocomplete="off">
+                        <div class="rename-form-actions">
+                            <button class="secondary-button" type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+                            <button class="upload-button" type="submit">Create folder</button>
+                        </div>
+                    </form>
+                </dialog>
+
+                <dialog id="rename-dialog" class="rename-dialog">
+                    <form id="rename-form" class="rename-form" method="post">
+                        <input type="hidden" name="action" value="rename_entry">
+                        <input id="rename-entry-name" type="hidden" name="entry_name">
+                        <h2>Rename item</h2>
+                        <label for="rename-new-name">
+                            New name
+                            <input id="rename-new-name" name="new_name" maxlength="100" required>
+                        </label>
+                        <div class="rename-form-actions">
+                            <button id="cancel-rename" class="secondary-button" type="button">Cancel</button>
+                            <button class="upload-button" type="submit">Rename</button>
+                        </div>
+                    </form>
+                </dialog>
+            {% endif %}
+        </main>
+    </div>
+    {% if view_mode in ['landing', 'browser'] %}
+        <div class="floating-actions">
+            <div id="floating-menu" class="floating-menu" hidden>
+                {% if view_mode == 'landing' %}
+                    <button id="open-create-root" class="floating-menu-item" type="button" {% if not admin_configured or not session_configured %}disabled title="Configure the required environment variables first"{% endif %}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                        New root folder
+                    </button>
+                {% else %}
+                    <button id="open-upload" class="floating-menu-item" type="button">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        Upload files
+                    </button>
+                    <button id="open-folder" class="floating-menu-item" type="button">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                            <path d="M12 10v6m-3-3h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                        </svg>
+                        New folder
+                    </button>
+                    <form class="floating-menu-form" method="post">
+                        <input type="hidden" name="action" value="lock_root">
+                        <button class="floating-menu-item" type="submit">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path d="M7 10V7a5 5 0 0 1 10 0v3m-11 0h12v10H6V10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            Lock folder
+                        </button>
+                    </form>
+                {% endif %}
+            </div>
+            <button id="floating-plus" class="floating-plus" type="button" aria-label="Open actions" aria-expanded="false" aria-controls="floating-menu" title="Add">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+            </button>
+        </div>
+        <script>
+            const floatingMenu = document.getElementById("floating-menu");
+            const floatingPlus = document.getElementById("floating-plus");
+
+            function setFloatingMenuOpen(isOpen) {
+                floatingMenu.hidden = !isOpen;
+                floatingPlus.setAttribute("aria-expanded", String(isOpen));
+                floatingPlus.setAttribute("aria-label", isOpen ? "Close actions" : "Open actions");
+            }
+
+            floatingPlus.addEventListener("click", () => {
+                setFloatingMenuOpen(floatingMenu.hidden);
+            });
+            document.addEventListener("click", (event) => {
+                if (!event.target.closest(".floating-actions")) {
+                    setFloatingMenuOpen(false);
+                }
+            });
+            document.addEventListener("keydown", (event) => {
+                if (event.key === "Escape") {
+                    setFloatingMenuOpen(false);
+                }
+            });
+
+            const createRootDialog = document.getElementById("create-root-dialog");
+            const openCreateRoot = document.getElementById("open-create-root");
+            if (openCreateRoot && createRootDialog) {
+                openCreateRoot.addEventListener("click", () => {
+                    setFloatingMenuOpen(false);
+                    createRootDialog.showModal();
+                });
+            }
+
+            const uploadDialog = document.getElementById("upload-dialog");
+            const folderDialog = document.getElementById("folder-dialog");
+            document.getElementById("open-upload")?.addEventListener("click", () => {
+                setFloatingMenuOpen(false);
+                uploadDialog.showModal();
+            });
+            document.getElementById("open-folder")?.addEventListener("click", () => {
+                setFloatingMenuOpen(false);
+                folderDialog.showModal();
+                document.getElementById("folder-name").focus();
+            });
+        </script>
+    {% endif %}
+    {% if view_mode == 'landing' %}
+        <script>
+            const rootActionDialog = document.getElementById("root-action-dialog");
+            const rootActionName = document.getElementById("root-action-name");
+            const rootActionType = document.getElementById("root-action-type");
+            const rootActionTitle = document.getElementById("root-action-title");
+            const rootActionDescription = document.getElementById("root-action-description");
+            const rootRenameField = document.getElementById("root-rename-field");
+            const rootNewName = document.getElementById("root-new-name");
+            const rootActionPasscode = document.getElementById("root-action-passcode");
+            const submitRootAction = document.getElementById("submit-root-action");
+            const cancelRootAction = document.getElementById("cancel-root-action");
+
+            function showRootAction(action, rootName) {
+                const isRename = action === "rename_root";
+                rootActionName.value = rootName;
+                rootActionType.value = action;
+                rootActionTitle.textContent = isRename ? "Rename root folder" : "Delete root folder";
+                rootActionDescription.textContent = isRename
+                    ? "Files and subfolders will stay in this folder."
+                    : "Only empty root folders can be deleted.";
+                rootRenameField.hidden = !isRename;
+                rootNewName.required = isRename;
+                rootNewName.value = isRename ? rootName : "";
+                rootActionPasscode.value = "";
+                submitRootAction.textContent = isRename ? "Rename folder" : "Delete folder";
+                rootActionDialog.showModal();
+                (isRename ? rootNewName : rootActionPasscode).focus();
+                if (isRename) {
+                    rootNewName.select();
+                }
+            }
+
+            document.querySelectorAll(".root-rename-button").forEach((button) => {
+                button.addEventListener("click", () => showRootAction("rename_root", button.dataset.rootName));
+            });
+            document.querySelectorAll(".root-delete-button").forEach((button) => {
+                button.addEventListener("click", () => showRootAction("delete_root", button.dataset.rootName));
+            });
+            cancelRootAction.addEventListener("click", () => rootActionDialog.close());
+        </script>
+    {% elif view_mode == 'browser' %}
+        <script>
+            const fileInput = document.getElementById("file");
+            const selectedFilesPreview = document.getElementById("selected-files-preview");
+            const selectedFileCount = document.getElementById("selected-file-count");
+            const selectedFileList = document.getElementById("selected-file-list");
+            const clearSelection = document.getElementById("clear-selection");
+            const renameDialog = document.getElementById("rename-dialog");
+            const renameEntryName = document.getElementById("rename-entry-name");
+            const renameNewName = document.getElementById("rename-new-name");
+            const cancelRename = document.getElementById("cancel-rename");
+            const directoryDownloadStatus = document.getElementById("directory-download-status");
+            const directoryDownloadButtons = Array.from(
+                document.querySelectorAll(".directory-download-button")
+            );
+            const zipDownloadButtons = Array.from(
+                document.querySelectorAll(".zip-download-button")
+            );
+            const itemSelectionCheckboxes = Array.from(
+                document.querySelectorAll(".item-selection")
+            );
+            const selectAllItems = document.getElementById("select-all-items");
+            const selectionActions = document.getElementById("selection-actions");
+            const backToParent = document.getElementById("back-to-parent");
+            const selectionCount = document.getElementById("selection-count");
+            const downloadSelected = document.getElementById("download-selected");
+            const deleteSelected = document.getElementById("delete-selected");
+            const bulkDeleteForm = document.getElementById("bulk-delete-form");
+            const bulkDeleteInputs = document.getElementById("bulk-delete-inputs");
+            let activeDirectoryDownload = false;
+            let directoryDownloadStatusTimeout;
+
+            function wait(milliseconds) {
+                return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+            }
+
+            function updateDirectoryDownloadStatus(message, dismissAfterMilliseconds = 0) {
+                window.clearTimeout(directoryDownloadStatusTimeout);
+                directoryDownloadStatus.textContent = message;
+                directoryDownloadStatus.hidden = false;
+                if (dismissAfterMilliseconds > 0) {
+                    directoryDownloadStatusTimeout = window.setTimeout(() => {
+                        directoryDownloadStatus.hidden = true;
+                        directoryDownloadStatus.textContent = "";
+                    }, dismissAfterMilliseconds);
+                }
+            }
+
+            async function startZipDownload(button, paths, description) {
+                if (activeDirectoryDownload) {
+                    return;
+                }
+
+                activeDirectoryDownload = true;
+                zipDownloadButtons.forEach((downloadButton) => {
+                    downloadButton.disabled = true;
+                });
+                if (!button.classList.contains("directory-download-button")) {
+                    button.textContent = "Preparing ZIP…";
+                }
+                updateDirectoryDownloadStatus(`Preparing ZIP for ${description}…`);
+
+                try {
+                    const formData = new URLSearchParams();
+                    paths.forEach((path) => formData.append("paths", path));
+                    const startResponse = await fetch(button.dataset.startUrl, {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                        },
+                        body: formData,
+                    });
+                    if (!startResponse.ok) {
+                        throw new Error("Could not start the ZIP download.");
+                    }
+
+                    const job = await startResponse.json();
+                    let downloadUrl;
+                    let downloadName;
+                    while (!downloadUrl) {
+                        await wait(500);
+                        const statusResponse = await fetch(job.status_url, { cache: "no-store" });
+                        if (!statusResponse.ok) {
+                            throw new Error("Could not check ZIP creation progress.");
+                        }
+                        const progress = await statusResponse.json();
+
+                        if (progress.status === "failed") {
+                            throw new Error(progress.error || "Could not create the ZIP archive.");
+                        }
+                        if (progress.status === "ready") {
+                            downloadUrl = progress.download_url;
+                            downloadName = progress.download_name;
+                            break;
+                        }
+
+                        if (progress.status === "compressing") {
+                            const percentage = Math.min(100, progress.bytes_total > 0
+                                ? Math.floor(progress.bytes_done * 100 / progress.bytes_total)
+                                : progress.files_total > 0
+                                    ? Math.floor(progress.files_done * 100 / progress.files_total)
+                                    : 100);
+                            updateDirectoryDownloadStatus(
+                                `Creating ZIP for ${description}… ${percentage}% ` +
+                                `(${progress.files_done} of ${progress.files_total} files)`
+                            );
+                        } else {
+                            updateDirectoryDownloadStatus(`Scanning ${description} before compression…`);
+                        }
+                    }
+
+                    if (!downloadUrl || !downloadName) {
+                        throw new Error("The ZIP archive was not available.");
+                    }
+                    const downloadLink = document.createElement("a");
+                    downloadLink.href = downloadUrl;
+                    downloadLink.download = downloadName;
+                    document.body.append(downloadLink);
+                    downloadLink.click();
+                    downloadLink.remove();
+                    updateDirectoryDownloadStatus(
+                        `Download started for “${downloadName}”.`,
+                        5000
+                    );
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : "The ZIP download failed.";
+                    updateDirectoryDownloadStatus(message, 7000);
+                } finally {
+                    activeDirectoryDownload = false;
+                    zipDownloadButtons.forEach((downloadButton) => {
+                        downloadButton.disabled = false;
+                        if (!downloadButton.classList.contains("directory-download-button")) {
+                            downloadButton.textContent = "Download ZIP";
+                        }
+                    });
+                }
+            }
+
+            directoryDownloadButtons.forEach((button) => {
+                button.addEventListener("click", () => {
+                    startZipDownload(
+                        button,
+                        [button.dataset.entryPath],
+                        `“${button.dataset.entryName}”`
+                    );
+                });
+            });
+
+            function updateItemSelection() {
+                const selectedItems = itemSelectionCheckboxes.filter((checkbox) => checkbox.checked);
+                selectionActions.hidden = selectedItems.length === 0;
+                backToParent.hidden = selectedItems.length > 0;
+                selectAllItems.disabled = itemSelectionCheckboxes.length === 0;
+                selectionCount.textContent = `${selectedItems.length} selected`;
+                selectAllItems.checked = (
+                    itemSelectionCheckboxes.length > 0 &&
+                    selectedItems.length === itemSelectionCheckboxes.length
+                );
+                selectAllItems.indeterminate = (
+                    selectedItems.length > 0 &&
+                    selectedItems.length < itemSelectionCheckboxes.length
+                );
+            }
+
+            itemSelectionCheckboxes.forEach((checkbox) => {
+                checkbox.addEventListener("change", updateItemSelection);
+            });
+            selectAllItems.addEventListener("change", () => {
+                itemSelectionCheckboxes.forEach((checkbox) => {
+                    checkbox.checked = selectAllItems.checked;
+                });
+                updateItemSelection();
+            });
+            updateItemSelection();
+
+            downloadSelected.addEventListener("click", () => {
+                const selectedItems = itemSelectionCheckboxes.filter((checkbox) => checkbox.checked);
+                if (!selectedItems.length) {
+                    return;
+                }
+                const count = selectedItems.length;
+                startZipDownload(
+                    downloadSelected,
+                    selectedItems.map((checkbox) => checkbox.value),
+                    `${count} selected item${count === 1 ? "" : "s"}`
+                );
+            });
+
+            deleteSelected.addEventListener("click", () => {
+                const selectedItems = itemSelectionCheckboxes.filter((checkbox) => checkbox.checked);
+                if (!selectedItems.length || !window.confirm(
+                    `Delete ${selectedItems.length} selected item${selectedItems.length === 1 ? "" : "s"}? ` +
+                    "Selected folders must be empty."
+                )) {
+                    return;
+                }
+
+                bulkDeleteInputs.replaceChildren();
+                selectedItems.forEach((checkbox) => {
+                    const input = document.createElement("input");
+                    input.type = "hidden";
+                    input.name = "entry_names";
+                    input.value = checkbox.dataset.entryName;
+                    bulkDeleteInputs.append(input);
+                });
+                bulkDeleteForm.requestSubmit();
+            });
+
+            function updateSelectedFiles() {
+                const files = Array.from(fileInput.files ?? []);
+                selectedFileList.replaceChildren();
+                selectedFilesPreview.hidden = files.length === 0;
+                selectedFileCount.textContent = `${files.length} file${files.length === 1 ? "" : "s"} selected`;
+
+                for (const file of files) {
+                    const item = document.createElement("li");
+                    item.textContent = file.name;
+                    item.title = file.name;
+                    selectedFileList.append(item);
+                }
+            }
+
+            fileInput.addEventListener("change", updateSelectedFiles);
+            clearSelection.addEventListener("click", () => {
+                fileInput.value = "";
+                updateSelectedFiles();
+            });
+
+            document.querySelectorAll(".rename-button").forEach((button) => {
+                button.addEventListener("click", () => {
+                    renameEntryName.value = button.dataset.entryName;
+                    renameNewName.value = button.dataset.entryName;
+                    renameDialog.showModal();
+                    renameNewName.focus();
+                    renameNewName.select();
+                });
+            });
+
+            cancelRename.addEventListener("click", () => renameDialog.close());
+
+            document.querySelectorAll(".delete-form").forEach((form) => {
+                form.addEventListener("submit", (event) => {
+                    const button = form.querySelector(".delete-button");
+                    if (!window.confirm(`Delete "${button.dataset.entryName}"?`)) {
+                        event.preventDefault();
+                    }
+                });
+            });
+        </script>
+    {% endif %}
+    <script>
+        (() => {
+            const themeStorageKey = "stremonster-file-browser-theme";
+            const themeToggle = document.getElementById("dark-mode-toggle");
+            const themeStorageError = document.getElementById("theme-storage-error");
+
+            function applyTheme(theme) {
+                document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
+            }
+
+            if (themeToggle) {
+                themeToggle.checked = document.documentElement.dataset.theme === "dark";
+                themeToggle.addEventListener("change", () => {
+                    const selectedTheme = themeToggle.checked ? "dark" : "light";
+                    applyTheme(selectedTheme);
+                    try {
+                        window.localStorage.setItem(themeStorageKey, selectedTheme);
+                        themeStorageError.hidden = true;
+                    } catch (error) {
+                        console.error("Could not save the file browser theme.", error);
+                        themeStorageError.hidden = false;
+                    }
+                });
+            }
+
+            window.addEventListener("storage", (event) => {
+                if (event.key === themeStorageKey || event.key === null) {
+                    applyTheme(event.newValue);
+                    if (themeToggle) {
+                        themeToggle.checked = document.documentElement.dataset.theme === "dark";
+                    }
+                }
+            });
+        })();
+    </script>
+    <script>
+        (() => {
+            const errorBanner = document.querySelector(".error-message");
+            if (errorBanner) {
+                window.setTimeout(() => errorBanner.remove(), 10000);
+            }
+        })();
+    </script>
+</body>
+</html>

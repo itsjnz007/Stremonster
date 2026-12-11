@@ -22,7 +22,7 @@ from app.sources.anime import miruro as miruro, vidnest as vidnest, four_animo a
     yomi as yomi, anikoto as anikoto
 from app.sources.regional import tamilblasters as tamilblasters, moviesda as moviesda, tamilmv as tamilmv
 from app.core.caching import TmdbCache, WebCache
-from app.config import TUNNEL_URL, USE_CACHE_UPTO
+from app.config import LOCAL_URL, TUNNEL_URL, USE_CACHE_UPTO
 from app.core.subtitles import Subtitles
 from app.external.tmdb import Tmdb
 from app.external.anilist import AniBridgeV3Resolver
@@ -61,6 +61,7 @@ tamilmv_scraper = tamilmv.TamilMv()
 
 # Other
 anibride = AniBridgeV3Resolver()
+if not TUNNEL_URL == LOCAL_URL: anibride.load_database()  # Load AniBridge database only if TUNNEL_URL is not equal to LOCAL_URL
 open_subtitles = OpenSubtitles()
 
 

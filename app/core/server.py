@@ -2,7 +2,8 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-import os, time
+import os
+import time
 from typing import Optional
 from app.models.responses import ExternalWebResponse, Subtitle, WebResponse
 from app.sources import torrentio as torrentio_module
@@ -16,14 +17,14 @@ from app.core.multithreading import MultiThreading
 from app.core.proxy import respond_with, Proxy
 from app.core.extractors import StreamExtractor
 from app.core.catalog import Catalog
+from app.core.file_browser import register_file_browser
 from app.external.cinemeta import Cinemeta
 
 logger = Logger("server")
 app = Flask(__name__)
+register_file_browser(app)
 UI_DIST = Path(__file__).resolve().parents[1] / "ui" / "dist"
-
 thread_pool_torrent = MultiThreading(max_workers=2)
-
 cinemeta = Cinemeta()
 tmdb_cache = TmdbCache()
 web_cache = WebCache()
@@ -187,7 +188,6 @@ def get_synced_subtitle(id: str, filename: str) -> Response:
         return Response("Synced subtitle not found", status=404)
 
 
-
 @app.route('/torrent/stream/<type>/<id>.json')
 def get_torrent_stream(type: str, id: str) -> Response:
     logger.info(f"GET /torrent/stream/{type}/{id}.json")
@@ -309,6 +309,7 @@ def ui_asset(filename: str) -> Response:
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     return response
+
 
 
 if __name__ == "__main__":

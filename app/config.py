@@ -7,6 +7,14 @@ load_dotenv()
 TMDB_API_KEY = os.getenv("TMDB_API_KEY")
 TUNNEL_URL = os.getenv("TUNNEL_URL")
 LOCAL_URL = os.getenv("LOCAL_URL")
+FILE_BROWSER_ADMIN_PASSCODE = os.getenv("FILE_BROWSER_ADMIN_PASSCODE")
+FILE_BROWSER_SESSION_SECRET = os.getenv("FILE_BROWSER_SESSION_SECRET")
+FILE_BROWSER_ROOT = Path(
+    os.getenv(
+        "FILE_BROWSER_ROOT",
+        str(Path(__file__).resolve().parent / "uploads"),
+    )
+)
 
 CACHE_DIR = ".cache"
 WHISPER_CPP_DIR = Path(

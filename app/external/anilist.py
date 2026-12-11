@@ -23,17 +23,19 @@ class AniBridgeV3Resolver:
     defined by the 'provider:id[:scope]' descriptor layout.
     """
     def __init__(self):
-        self.mappings_db: Dict[str, Dict[str, Dict[str, str]]] = self._get_database()
+        self.mappings_db: Dict[str, Dict[str, Dict[str, str]]] # = self.load_database()
         self.cache: TvdbCache = TvdbCache()
 
-    def _get_database(self):
+    def load_database(self):
             logger.info(f"Sourcing distribution payload from Release channel...")
             while True:
                 try:
                     # Mirroring target distribution binaries
                     response = requests.get(RAW_MAPPINGS_URL, timeout=GENERIC_REQUEST_TIMEOUT)
                     response.raise_for_status()
-                    return response.json()
+                    # return response.json()
+                    self.mappings_db = response.json()
+                    logger.info(f"Successfully bootstrapped database asset file from GitHub Releases.")
                 except Exception as e:
                     logger.error(f"Failed to bootstrap database asset file from GitHub Releases: {e}")
                     time.sleep(5)
