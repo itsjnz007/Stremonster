@@ -113,6 +113,15 @@
             white-space: nowrap;
         }
 
+        .root-nav-item { display: contents; }
+
+        .root-nav-status {
+            display: inline-flex;
+            flex: 0 0 auto;
+            margin-left: auto;
+            opacity: .7;
+        }
+
         .sidebar-note {
             margin: 28px 12px 0;
             color: #80868b;
@@ -236,7 +245,11 @@
             white-space: nowrap;
         }
 
-        .root-list-lock {
+        .root-list-privacy {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
             color: #5f6368;
             font-size: 12px;
         }
@@ -909,6 +922,17 @@
                 border-radius: 14px;
                 font-size: 11px;
             }
+            .root-nav-link {
+                flex-direction: row;
+                gap: 5px;
+            }
+            .root-nav-item {
+                display: flex;
+                min-width: 0;
+                flex-direction: column;
+                align-items: center;
+                gap: 3px;
+            }
             .nav-label {
                 display: block;
                 max-width: 84px;
@@ -917,6 +941,12 @@
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
+            .root-nav-link .nav-label {
+                flex: 0 1 auto;
+                min-width: 0;
+            }
+            .root-nav-item .nav-label { flex: 0 1 auto; }
+            .root-nav-link .root-nav-status { margin-left: 0; }
             main {
                 padding: calc(18px + env(safe-area-inset-top, 0px)) 14px 24px;
             }
@@ -1062,7 +1092,7 @@
 
         html[data-theme="dark"] .sidebar-note,
         html[data-theme="dark"] .breadcrumbs,
-        html[data-theme="dark"] .root-list-lock,
+        html[data-theme="dark"] .root-list-privacy,
         html[data-theme="dark"] .page-subtitle,
         html[data-theme="dark"] .root-create-form label,
         html[data-theme="dark"] .unlock-form label,
@@ -1187,10 +1217,25 @@
                 </a>
                 {% for root_directory in root_directories %}
                     <a class="nav-link root-nav-link{% if current_root == root_directory.name %} active{% endif %}" href="{{ url_for('file_browser.browse_files', relative_path=root_directory.path) }}"{% if current_root == root_directory.name %} aria-current="page"{% endif %}>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                            <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                        </svg>
-                        <span class="nav-label">{{ root_directory.name }}</span>
+                        <span class="root-nav-item">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                            </svg>
+                            <span class="nav-label">{{ root_directory.name }}</span>
+                        </span>
+                        <span class="root-nav-status" title="{{ 'Passcode protected' if root_directory.is_protected else 'No passcode' }}" aria-label="{{ 'Passcode protected' if root_directory.is_protected else 'No passcode' }}">
+                            {% if root_directory.is_protected %}
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
+                                    <path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                            {% else %}
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
+                                    <path d="M8.5 10V7a3.5 3.5 0 0 1 6.7-1.4M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                            {% endif %}
+                        </span>
                     </a>
                 {% endfor %}
             </nav>
@@ -1231,7 +1276,21 @@
                                                 </svg>
                                             </span>
                                             <span class="root-list-name">{{ root_directory.name }}</span>
-                                            <span class="root-list-lock">Passcode</span>
+                                            <span class="root-list-privacy">
+                                                {% if root_directory.is_protected %}
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                        <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
+                                                        <path d="M8.5 10V7a3.5 3.5 0 0 1 7 0v3M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                                    </svg>
+                                                    <span>Passcode protected</span>
+                                                {% else %}
+                                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                        <rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="2"/>
+                                                        <path d="M8.5 10V7a3.5 3.5 0 0 1 6.7-1.4M12 14v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                                    </svg>
+                                                    <span>No passcode</span>
+                                                {% endif %}
+                                            </span>
                                         </a>
                                         <div class="root-list-actions">
                                             <button class="root-action-button root-rename-button" type="button" data-root-name="{{ root_directory.name }}">Rename</button>

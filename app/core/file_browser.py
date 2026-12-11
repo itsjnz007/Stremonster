@@ -104,6 +104,7 @@ class FileBrowserRoot(TypedDict):
     name: str
     path: str
     has_contents: bool
+    is_protected: bool
 
 
 class FileBrowserUploadSession(TypedDict):
@@ -150,11 +151,12 @@ def _list_file_browser_roots() -> list[FileBrowserRoot]:
     FILE_BROWSER_ROOT.mkdir(parents=True, exist_ok=True)
     roots: list[FileBrowserRoot] = []
     for directory in FILE_BROWSER_ROOT.iterdir():
+        root_passcode_hash = _get_root_passcode_hash(directory.name)
         if (
             directory.is_symlink()
             or not directory.is_dir()
             or directory.name == FILE_BROWSER_UPLOAD_STAGING_DIRECTORY
-            or _get_root_passcode_hash(directory.name) is None
+            or root_passcode_hash is None
         ):
             continue
         roots.append({
@@ -164,6 +166,7 @@ def _list_file_browser_roots() -> list[FileBrowserRoot]:
                 entry.name != FILE_BROWSER_PASSCODE_HASH_FILENAME
                 for entry in directory.iterdir()
             ),
+            "is_protected": not _is_root_unprotected(root_passcode_hash),
         })
     roots.sort(key=lambda root: root["name"].casefold())
     return roots
