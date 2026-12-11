@@ -611,6 +611,12 @@
             outline-offset: 2px;
         }
 
+        .upload-file-pickers {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
         .upload-button {
             border-color: #1a73e8;
             color: #fff;
@@ -1842,10 +1848,16 @@
                     >
                         <input type="hidden" name="action" value="upload">
                         <h2>Upload files</h2>
-                        <span class="file-picker">
-                            <input id="file" name="file" type="file" multiple required>
-                            <label for="file">Choose files</label>
-                        </span>
+                        <div class="upload-file-pickers">
+                            <span class="file-picker">
+                                <input id="file" name="file" type="file" multiple required>
+                                <label for="file">Choose files</label>
+                            </span>
+                            <span class="file-picker">
+                                <input id="folder-input" type="file" webkitdirectory directory multiple>
+                                <label for="folder-input">Choose folder</label>
+                            </span>
+                        </div>
                         <div id="selected-files-preview" class="selected-files-preview" aria-live="polite" hidden>
                             <div class="preview-heading">
                                 <span id="selected-file-count"></span>
@@ -2164,6 +2176,7 @@
                 });
             {% endif %}
             const fileInput = document.getElementById("file");
+            const folderInput = document.getElementById("folder-input");
             const fileDropTarget = document.querySelector('.file-card[aria-label="Files"]');
             const selectedFilesPreview = document.getElementById("selected-files-preview");
             const selectedFileCount = document.getElementById("selected-file-count");
@@ -2176,6 +2189,8 @@
             const uploadForm = document.getElementById("upload-form");
             const uploadSubmit = document.getElementById("upload-submit");
             const uploadSessionUrl = {{ url_for("file_browser.create_file_browser_upload_session")|tojson }};
+            const currentDirectoryPath = {{ current_path|tojson }};
+            const currentDirectoryUrl = {{ url_for("file_browser.browse_files", relative_path=current_path)|tojson }};
             const openUpload = document.getElementById("open-upload");
             const uploadDialogElement = document.getElementById("upload-dialog");
             const directoryDownloadStatus = document.getElementById("directory-download-status");
@@ -2201,6 +2216,9 @@
             let uploadInProgress = false;
             let uploadCancelled = false;
             let activeUploadRequest = null;
+            let droppedFileDirectories = null;
+            let droppedDirectoryPaths = [];
+            let preparingDroppedItems = false;
             let pendingIndividualDownloads = null;
             let pendingDownloadDescription = "";
             let directoryDownloadStatusTimeout;
@@ -2216,6 +2234,76 @@
 
             function hasDraggedFiles(dataTransfer) {
                 return Array.from(dataTransfer?.types ?? []).includes("Files");
+            }
+
+            function readDirectoryEntries(directoryEntry) {
+                return new Promise((resolve, reject) => {
+                    const reader = directoryEntry.createReader();
+                    const entries = [];
+                    const readBatch = () => {
+                        reader.readEntries((batch) => {
+                            if (batch.length === 0) {
+                                resolve(entries);
+                                return;
+                            }
+                            entries.push(...batch);
+                            readBatch();
+                        }, reject);
+                    };
+                    readBatch();
+                });
+            }
+
+            async function collectDroppedEntry(entry, parentPath = "") {
+                const entryPath = parentPath ? `${parentPath}/${entry.name}` : entry.name;
+                if (entry.isFile) {
+                    const file = await new Promise((resolve, reject) => {
+                        entry.file(resolve, reject);
+                    });
+                    return {
+                        directories: [],
+                        files: [{
+                            file,
+                            directoryPath: parentPath
+                                ? `${currentDirectoryPath}/${parentPath}`
+                                : currentDirectoryPath
+                        }]
+                    };
+                }
+                if (!entry.isDirectory) {
+                    return { directories: [], files: [] };
+                }
+
+                const childEntries = await readDirectoryEntries(entry);
+                const childResults = await Promise.all(
+                    childEntries.map((child) => collectDroppedEntry(child, entryPath))
+                );
+                return {
+                    directories: [
+                        entryPath,
+                        ...childResults.flatMap((result) => result.directories)
+                    ],
+                    files: childResults.flatMap((result) => result.files)
+                };
+            }
+
+            function getFolderUploadDetails(selectedFiles) {
+                const directories = new Set();
+                const files = Array.from(selectedFiles).map((file) => {
+                    const relativePath = file.webkitRelativePath || file.name;
+                    const directorySegments = relativePath.split("/").filter(Boolean);
+                    directorySegments.pop();
+                    for (let depth = 1; depth <= directorySegments.length; depth += 1) {
+                        directories.add(directorySegments.slice(0, depth).join("/"));
+                    }
+                    return {
+                        file,
+                        directoryPath: directorySegments.length
+                            ? `${currentDirectoryPath}/${directorySegments.join("/")}`
+                            : currentDirectoryPath
+                    };
+                });
+                return { files, directories: [...directories] };
             }
 
             if (fileDropTarget) {
@@ -2245,23 +2333,77 @@
                         fileDropTarget.classList.remove("file-drop-active");
                     }
                 });
-                fileDropTarget.addEventListener("drop", (event) => {
+                fileDropTarget.addEventListener("drop", async (event) => {
                     if (!hasDraggedFiles(event.dataTransfer)) {
                         return;
                     }
                     event.preventDefault();
                     fileDragDepth = 0;
                     fileDropTarget.classList.remove("file-drop-active");
-                    if (uploadInProgress || !event.dataTransfer.files.length) {
+                    if (uploadInProgress || preparingDroppedItems || !event.dataTransfer) {
                         return;
                     }
 
-                    const transfer = new DataTransfer();
-                    Array.from(event.dataTransfer.files).forEach((file) => {
-                        transfer.items.add(file);
-                    });
-                    fileInput.files = transfer.files;
-                    uploadForm.requestSubmit();
+                    preparingDroppedItems = true;
+                    try {
+                        const droppedItems = Array.from(event.dataTransfer.items ?? []);
+                        const entries = [];
+                        const fallbackFiles = [];
+                        for (const item of droppedItems) {
+                            const entry = item.webkitGetAsEntry?.();
+                            if (entry) {
+                                entries.push(entry);
+                            } else if (item.kind === "file") {
+                                const file = item.getAsFile();
+                                if (file) {
+                                    fallbackFiles.push(file);
+                                }
+                            }
+                        }
+                        if (!entries.length && !fallbackFiles.length) {
+                            fallbackFiles.push(...Array.from(event.dataTransfer.files));
+                        }
+
+                        const entryResults = await Promise.all(
+                            entries.map((entry) => collectDroppedEntry(entry))
+                        );
+                        const files = entryResults.flatMap((result) => result.files);
+                        files.push(...fallbackFiles.map((file) => ({
+                            file,
+                            directoryPath: currentDirectoryPath
+                        })));
+                        const directories = [
+                            ...new Set(entryResults.flatMap((result) => result.directories))
+                        ].sort((left, right) => (
+                            left.split("/").length - right.split("/").length
+                        ));
+                        if (!files.length && !directories.length) {
+                            return;
+                        }
+
+                        const transfer = new DataTransfer();
+                        files.forEach(({ file }) => transfer.items.add(file));
+                        folderInput.value = "";
+                        droppedFileDirectories = files.map(({ directoryPath }) => directoryPath);
+                        droppedDirectoryPaths = directories;
+                        fileInput.files = transfer.files;
+                        updateSelectedFiles();
+
+                        const wasRequired = fileInput.required;
+                        fileInput.required = files.length > 0;
+                        try {
+                            uploadForm.requestSubmit();
+                        } finally {
+                            fileInput.required = wasRequired;
+                        }
+                    } catch (error) {
+                        const message = error instanceof Error
+                            ? error.message
+                            : "Could not read the dropped items.";
+                        updateDirectoryDownloadStatus(message, 7000);
+                    } finally {
+                        preparingDroppedItems = false;
+                    }
                 });
             }
 
@@ -2370,13 +2512,24 @@
                     return;
                 }
 
-                const files = Array.from(fileInput.files);
+                const folderSelection = getFolderUploadDetails(folderInput.files);
+                const directoriesToCreate = [
+                    ...new Set([...droppedDirectoryPaths, ...folderSelection.directories])
+                ].sort((left, right) => left.split("/").length - right.split("/").length);
+                const files = Array.from(fileInput.files).map((file, index) => ({
+                    file,
+                    directoryPath: droppedFileDirectories?.[index] ?? currentDirectoryPath
+                }));
+                files.push(...folderSelection.files);
                 const fileCount = files.length;
-                const totalBytes = files.reduce((total, file) => total + file.size, 0);
-                const uploadLabel = `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}`;
+                const totalBytes = files.reduce((total, item) => total + item.file.size, 0);
+                const uploadLabel = fileCount
+                    ? `Uploading ${fileCount} file${fileCount === 1 ? "" : "s"}`
+                    : `Creating ${directoriesToCreate.length} folder${directoriesToCreate.length === 1 ? "" : "s"}`;
                 let completedBytes = 0;
                 let completedFiles = 0;
                 let uploadedCount = 0;
+                let createdDirectoryCount = 0;
                 const uploadStartedAt = performance.now();
                 uploadCancelled = false;
                 uploadInProgress = true;
@@ -2390,6 +2543,12 @@
                 }
 
                 const updateUploadProgress = (currentFileBytes) => {
+                    if (fileCount === 0) {
+                        updateDirectoryDownloadStatus(
+                            `${uploadLabel}… ${createdDirectoryCount} of ${directoriesToCreate.length} created`
+                        );
+                        return;
+                    }
                     const uploadedBytes = completedBytes + currentFileBytes;
                     const completedSize = formatUploadSize(
                         Math.min(uploadedBytes, totalBytes)
@@ -2410,7 +2569,58 @@
                 updateUploadProgress(0);
 
                 try {
-                    for (const file of files) {
+                    const createdDirectories = new Set();
+                    for (const directoryPath of directoriesToCreate) {
+                        let parentUrl = currentDirectoryUrl;
+                        const directorySegments = [];
+                        for (const folderName of directoryPath.split("/")) {
+                            if (uploadCancelled) {
+                                throw new Error("Upload canceled.");
+                            }
+                            directorySegments.push(folderName);
+                            const createdPath = directorySegments.join("/");
+                            if (!createdDirectories.has(createdPath)) {
+                                const formData = new FormData();
+                                formData.set("action", "create_subdirectory");
+                                formData.set("folder_name", folderName);
+                                const response = await fetch(parentUrl, {
+                                    method: "POST",
+                                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                                    body: formData
+                                });
+                                const result = await response.json();
+                                if (!response.ok) {
+                                    throw new Error(
+                                        typeof result.error === "string"
+                                            ? result.error
+                                            : `Could not create folder "${folderName}".`
+                                    );
+                                }
+                                createdDirectories.add(createdPath);
+                                createdDirectoryCount += 1;
+                                updateDirectoryDownloadStatus(
+                                    `Creating folders… ${createdDirectoryCount} of ${directoriesToCreate.length} created`
+                                );
+                            }
+                            parentUrl += `/${encodeURIComponent(folderName)}`;
+                        }
+                    }
+                    if (uploadCancelled) {
+                        throw new Error("Upload canceled.");
+                    }
+
+                    if (fileCount === 0) {
+                        uploadInProgress = false;
+                        cancelActiveUpload.hidden = true;
+                        updateDirectoryDownloadStatus(
+                            `Created ${createdDirectoryCount} folder${createdDirectoryCount === 1 ? "" : "s"}. Refreshing…`,
+                            5000
+                        );
+                        window.setTimeout(() => window.location.reload(), 1000);
+                        return;
+                    }
+
+                    for (const { file, directoryPath } of files) {
                         if (uploadCancelled) {
                             throw new Error("Upload canceled.");
                         }
@@ -2421,7 +2631,7 @@
                                 "X-Requested-With": "XMLHttpRequest"
                             },
                             body: JSON.stringify({
-                                path: {{ current_path|tojson }},
+                                path: directoryPath,
                                 filename: file.name,
                                 size: file.size
                             })
@@ -2479,8 +2689,11 @@
 
                     uploadInProgress = false;
                     cancelActiveUpload.hidden = true;
+                    const completionMessage = createdDirectoryCount > 0
+                        ? `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"} and created ${createdDirectoryCount} folder${createdDirectoryCount === 1 ? "" : "s"}.`
+                        : `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"}.`;
                     updateDirectoryDownloadStatus(
-                        `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"}. Refreshing…`,
+                        `${completionMessage} Refreshing…`,
                         5000
                     );
                     window.setTimeout(() => window.location.reload(), 1000);
@@ -2488,13 +2701,24 @@
                     const message = error instanceof Error
                         ? error.message
                         : "Upload failed because of an unexpected error.";
-                    const hasPartialSuccess = uploadedCount > 0;
+                    const hasPartialSuccess = uploadedCount > 0 || createdDirectoryCount > 0;
+                    const partialActions = [];
+                    if (uploadedCount > 0) {
+                        partialActions.push(
+                            `Uploaded ${uploadedCount} file${uploadedCount === 1 ? "" : "s"}`
+                        );
+                    }
+                    if (createdDirectoryCount > 0) {
+                        partialActions.push(
+                            `${partialActions.length ? "created" : "Created"} ${createdDirectoryCount} folder${createdDirectoryCount === 1 ? "" : "s"}`
+                        );
+                    }
                     const statusMessage = uploadCancelled
                         ? hasPartialSuccess
-                            ? `Upload canceled. ${uploadedCount} file(s) uploaded.`
+                            ? `Upload canceled. ${partialActions.join(" and ")}.`
                             : "Upload canceled."
                         : hasPartialSuccess
-                            ? `Uploaded ${uploadedCount} file(s). ${message}`
+                            ? `${partialActions.join(" and ")}. ${message}`
                             : message;
                     updateDirectoryDownloadStatus(
                         statusMessage,
@@ -2684,22 +2908,48 @@
             });
 
             function updateSelectedFiles() {
-                const files = Array.from(fileInput.files ?? []);
+                const files = [
+                    ...Array.from(fileInput.files ?? []).map((file) => ({
+                        file,
+                        displayName: file.name
+                    })),
+                    ...Array.from(folderInput.files ?? []).map((file) => ({
+                        file,
+                        displayName: file.webkitRelativePath || file.name
+                    }))
+                ];
                 selectedFileList.replaceChildren();
                 selectedFilesPreview.hidden = files.length === 0;
                 selectedFileCount.textContent = `${files.length} file${files.length === 1 ? "" : "s"} selected`;
 
-                for (const file of files) {
+                for (const { file, displayName } of files) {
                     const item = document.createElement("li");
-                    item.textContent = file.name;
-                    item.title = file.name;
+                    item.textContent = displayName;
+                    item.title = displayName;
                     selectedFileList.append(item);
                 }
             }
 
-            fileInput.addEventListener("change", updateSelectedFiles);
+            fileInput.addEventListener("change", () => {
+                folderInput.value = "";
+                droppedFileDirectories = null;
+                droppedDirectoryPaths = [];
+                fileInput.required = fileInput.files.length === 0;
+                updateSelectedFiles();
+            });
+            folderInput.addEventListener("change", () => {
+                fileInput.value = "";
+                droppedFileDirectories = null;
+                droppedDirectoryPaths = [];
+                fileInput.required = folderInput.files.length === 0;
+                updateSelectedFiles();
+            });
             clearSelection.addEventListener("click", () => {
                 fileInput.value = "";
+                folderInput.value = "";
+                droppedFileDirectories = null;
+                droppedDirectoryPaths = [];
+                fileInput.required = true;
                 updateSelectedFiles();
             });
 

@@ -1813,6 +1813,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                     else:
                         return flask_redirect(url_for(".browse_files", relative_path=current_path))
         elif action == "create_subdirectory":
+            is_ajax_action = request.headers.get("X-Requested-With") == "XMLHttpRequest"
             folder_name = request.form.get("folder_name", "").strip()
             if not _is_valid_folder_name(folder_name):
                 error = "Enter a valid folder name."
@@ -1824,7 +1825,14 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                     error = "A folder or file with that name already exists."
                     status = 409
                 else:
+                    if is_ajax_action:
+                        response = jsonify({"created": True})
+                        response.status_code = 201
+                        response.headers["Cache-Control"] = "no-store"
+                        return response
                     return flask_redirect(url_for(".browse_files", relative_path=current_path))
+            if is_ajax_action:
+                return _upload_error_response(error, status)
         elif action == "upload":
             is_ajax_upload = request.headers.get("X-Requested-With") == "XMLHttpRequest"
             uploaded_files = request.files.getlist("file")
