@@ -328,6 +328,34 @@ def _file_browser_share_record(root_name: str, token: str) -> FileBrowserShare |
     return None
 
 
+def _remove_file_browser_shares_for_deleted_paths(
+    root_name: str,
+    deleted_paths: list[Path],
+) -> None:
+    if not deleted_paths:
+        return
+
+    with _file_browser_share_lock:
+        passcode_data = _get_root_passcode_data(root_name)
+        if passcode_data is None:
+            return
+
+        remaining_shares = [
+            share
+            for share in passcode_data["shares"]
+            if not any(
+                Path(share["absolute_path"]) == deleted_path
+                or deleted_path in Path(share["absolute_path"]).parents
+                for deleted_path in deleted_paths
+            )
+        ]
+        if len(remaining_shares) == len(passcode_data["shares"]):
+            return
+
+        passcode_data["shares"] = remaining_shares
+        _store_root_passcode_data(FILE_BROWSER_ROOT / root_name, passcode_data)
+
+
 def _verify_file_browser_passcode(
     passcode: str,
     root_passcode_hash: str | None = None,
@@ -1454,18 +1482,29 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                 error = "Selected folders must be empty before they can be deleted."
                 status = 409
             else:
+                deleted_paths: list[Path] = []
                 try:
                     for path in selected_paths:
+                        deleted_path = path.resolve()
                         if path.is_dir():
                             path.rmdir()
                         else:
                             path.unlink()
+                        deleted_paths.append(deleted_path)
                 except OSError as exception:
+                    _remove_file_browser_shares_for_deleted_paths(
+                        root_name,
+                        deleted_paths,
+                    )
                     if exception.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
                         raise
                     error = "One or more selected items could not be deleted."
                     status = 409
                 else:
+                    _remove_file_browser_shares_for_deleted_paths(
+                        root_name,
+                        deleted_paths,
+                    )
                     return flask_redirect(
                         url_for(".browse_files", relative_path=current_path)
                     )
@@ -1476,6 +1515,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
             entry_path = target / entry_name
             if entry_path.is_symlink() or not entry_path.exists():
                 abort(404)
+            deleted_path = entry_path.resolve()
             try:
                 if entry_path.is_dir():
                     entry_path.rmdir()
@@ -1487,6 +1527,10 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                 error = "Folders must be empty before they can be deleted."
                 status = 409
             else:
+                _remove_file_browser_shares_for_deleted_paths(
+                    root_name,
+                    [deleted_path],
+                )
                 return flask_redirect(url_for(".browse_files", relative_path=current_path))
         elif action == "rename_entry":
             entry_name = request.form.get("entry_name", "")
