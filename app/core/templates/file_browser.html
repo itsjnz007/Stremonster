@@ -1258,7 +1258,13 @@
                 </form>
 
                 <dialog id="upload-dialog" class="rename-dialog">
-                    <form id="upload-form" class="rename-form" method="post" enctype="multipart/form-data">
+                    <form
+                        id="upload-form"
+                        class="rename-form"
+                        action="{{ url_for('file_browser.browse_files', relative_path=current_path) }}"
+                        method="post"
+                        enctype="multipart/form-data"
+                    >
                         <input type="hidden" name="action" value="upload">
                         <h2>Upload files</h2>
                         <span class="file-picker">
@@ -1513,7 +1519,10 @@
                 );
 
                 const xhr = new XMLHttpRequest();
-                xhr.open("POST", uploadForm.action || window.location.href);
+                xhr.open(
+                    "POST",
+                    uploadForm.getAttribute("action") || window.location.href
+                );
                 xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
                 xhr.upload.addEventListener("progress", (progressEvent) => {
                     if (progressEvent.lengthComputable) {
