@@ -1625,7 +1625,7 @@
                                     </select>
                                 </span>
                             </label>
-                            <label class="share-never-expiry">
+                            <label id="file-share-never-expires-field" class="share-never-expiry">
                                 <input id="file-share-never-expires" type="checkbox">
                                 Never expires
                             </label>
@@ -2250,6 +2250,7 @@
                 const fileSharePath = document.getElementById("file-share-path");
                 const fileShareName = document.getElementById("file-share-name");
                 const fileShareDurationField = document.getElementById("file-share-duration-field");
+                const fileShareNeverExpiresField = document.getElementById("file-share-never-expires-field");
                 const fileShareDuration = document.getElementById("file-share-duration");
                 const fileShareUnit = document.getElementById("file-share-unit");
                 const fileShareNeverExpires = document.getElementById("file-share-never-expires");
@@ -2363,6 +2364,8 @@
                         fileShareStatus.textContent = "";
                         fileShareUrlField.hidden = true;
                         fileShareUrl.value = "";
+                        fileShareDurationField.hidden = false;
+                        fileShareNeverExpiresField.hidden = false;
                         copyFileShare.hidden = true;
                         createFileShare.hidden = false;
                         createFileShare.disabled = false;
@@ -2415,6 +2418,8 @@
                         fileShareUrlField.hidden = false;
                         copyFileShare.hidden = false;
                         createFileShare.hidden = true;
+                        fileShareDurationField.hidden = true;
+                        fileShareNeverExpiresField.hidden = true;
                         cancelFileShare.textContent = "Close";
                         try {
                             await navigator.clipboard.writeText(shareUrl);
