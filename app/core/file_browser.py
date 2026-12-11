@@ -990,7 +990,13 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                     status = 429
                 else:
                     _authorize_root(root_name)
-                    return flask_redirect(url_for(".browse_files", relative_path=current_path))
+                    return flask_redirect(
+                        url_for(
+                            ".browse_files",
+                            relative_path=current_path,
+                            after_unlock="1",
+                        )
+                    )
 
         return render_template(
             "file_browser.html",

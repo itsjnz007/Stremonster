@@ -2036,6 +2036,27 @@
             }
         })();
     </script>
+    {% if view_mode == "browser" and request.args.get("after_unlock") == "1" %}
+        <script>
+            (() => {
+                if ("scrollRestoration" in window.history) {
+                    window.history.scrollRestoration = "manual";
+                }
+
+                const resetScroll = () => window.scrollTo(0, 0);
+                resetScroll();
+                window.addEventListener("load", resetScroll, { once: true });
+                window.addEventListener("pageshow", resetScroll, { once: true });
+                window.requestAnimationFrame(() => {
+                    window.requestAnimationFrame(resetScroll);
+                });
+
+                const cleanUrl = new URL(window.location.href);
+                cleanUrl.searchParams.delete("after_unlock");
+                window.history.replaceState(window.history.state, "", cleanUrl);
+            })();
+        </script>
+    {% endif %}
     <script>
         (() => {
             const errorBanner = document.querySelector(".error-message");
