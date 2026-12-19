@@ -88,6 +88,86 @@ class Proxy:
 
         return elapsed_time, total_bytes, total_read_time
 
+    @staticmethod
+    def _evaluate_stream_speed(
+        speed_window: SpeedWindow,
+        read_end: float,
+        chunk_len: int,
+        read_time: float,
+        evaluation_seconds: float,
+        source_index: Optional[str],
+        min_speed_kbs: int,
+        content_id: Optional[str],
+        index: Optional[str],
+        allow_source_switch: bool,
+    ) -> bool:
+        actual_read_time = max(read_time, 0.0001)
+        current_speed = (chunk_len / 1024) / actual_read_time
+        elapsed_time, total_bytes, total_read_time = Proxy._record_speed_sample(
+            speed_window,
+            read_end,
+            chunk_len,
+            actual_read_time,
+            evaluation_seconds,
+            source_index,
+        )
+
+        if elapsed_time >= evaluation_seconds and total_read_time > 0:
+            rolling_speed = (total_bytes / 1024) / total_read_time
+        else:
+            rolling_speed = None
+
+        if current_speed < min_speed_kbs and (
+            rolling_speed is None or rolling_speed >= min_speed_kbs
+        ):
+            rolling_status = (
+                "not available yet"
+                if rolling_speed is None
+                else f"{rolling_speed:.2f} / {min_speed_kbs} KB/s"
+            )
+            logger.warning(
+                f"Upstream speed for id '{content_id}' low: {current_speed:.2f} KB/s "
+                f"(rolling speed: {rolling_status})"
+            )
+
+        if (
+            rolling_speed is not None
+            and rolling_speed < min_speed_kbs
+            and allow_source_switch
+        ):
+            if content_id and index:
+                logger.error(
+                    f"Terminating stream 'id' {content_id}. Upstream rolling network speed dropped to: {rolling_speed:.2f} KB/s "
+                    f"(Read Time: {total_read_time:.2f}s | Wall Time: {elapsed_time:.2f}s) | Bitrate Threshold: {min_speed_kbs} KB/s"
+                )
+                logger.error(f"Slow upstream speed for id '{content_id}': {rolling_speed:.2f} KB/s")
+                web_res = web_cache.get(content_id)
+                if web_res:
+                    current_index = int(web_res.get('current_index'))
+                    requested_source_index = int(index.split(':')[0])
+                    logger.debug(
+                        f"current_index: {current_index} | "
+                        f"source_index: {requested_source_index}"
+                    )
+                    if current_index == requested_source_index:
+                        if web_cache.switch_source(content_id):
+                            return True
+                        else:
+                            logger.warning('Ignoring source switch since no other sources available. Resetting speed evaluation window.')
+                            with Proxy._speed_windows_lock:
+                                speed_window.chunks.clear()
+                                speed_window.started_at = time.monotonic()
+                                speed_window.last_chunk_at = None
+                    else:
+                        logger.warning('Ignoring source switch since source already switched.')
+                else:
+                    logger.warning("'id' or 'index' not available, skipping source switch")
+
+            else:
+                logger.error(f"Upstream network speed dropped to: {rolling_speed:.2f} KB/s, below threshold of {min_speed_kbs} KB/s. But 'id' or 'index' not available, skipping source switch.")
+
+        return False
+
     # @staticmethod
     # def is_valid(stream_url: str) -> bool:
     #     try:
@@ -586,15 +666,150 @@ class Proxy:
         return "\n".join(rewritten)
     
     @staticmethod
-    def _skip_bytes(chunks: Iterable[bytes], byte_count: int) -> Iterator[bytes]:
+    def _parse_range_start(range_header: Optional[str]) -> Optional[int]:
+        if not range_header:
+            return None
+
+        match = re.fullmatch(r"bytes=(\d+)-", range_header.strip(), re.IGNORECASE)
+        return int(match.group(1)) if match else None
+
+    @staticmethod
+    def _apply_upstream_range(
+        headers: dict[str, Any],
+        range_header: Optional[str],
+        is_m3u8: bool,
+    ) -> None:
+        for header_name in list(headers):
+            if header_name.lower() == "range":
+                headers.pop(header_name)
+        if range_header and not is_m3u8:
+            headers["Range"] = range_header
+
+    @staticmethod
+    def _set_range_headers(
+        headers: dict[str, Any],
+        range_start: int,
+        total_len: int,
+    ) -> None:
+        for header_name in list(headers):
+            if header_name.lower() in (
+                "content-range",
+                "content-length",
+                "accept-ranges",
+            ):
+                headers.pop(header_name)
+        headers["Content-Range"] = (
+            f"bytes {range_start}-{total_len - 1}/{total_len}"
+        )
+        headers["Content-Length"] = str(total_len - range_start)
+        headers["Accept-Ranges"] = "bytes"
+
+    @staticmethod
+    def _range_not_satisfiable(total_len: int) -> Response:
+        return Response(
+            status=416,
+            headers={
+                "Content-Range": f"bytes */{total_len}",
+                "Accept-Ranges": "bytes",
+            },
+        )
+
+    @staticmethod
+    def _prepare_stream_range(
+        upstream_response: requests.Response,
+        range_start: Optional[int],
+        headers: dict[str, Any],
+        enabled: bool,
+    ) -> tuple[int, bool, Optional[Response], Optional[int]]:
+        response_status = upstream_response.status_code
+        if not enabled or response_status != 200 or range_start is None:
+            return response_status, False, None, None
+
+        content_encoding = str(
+            upstream_response.headers.get("Content-Encoding") or "identity"
+        ).lower()
+        content_length = upstream_response.headers.get("Content-Length")
+        try:
+            total_len = int(content_length) if content_length is not None else None
+        except ValueError:
+            total_len = None
+
+        if content_encoding not in ("", "identity"):
+            total_len = None
+
+        if total_len is None or total_len < 0:
+            logger.warning(
+                "Unable to honor byte range because upstream response has no usable Content-Length"
+            )
+            return response_status, False, None, None
+
+        if range_start >= total_len:
+            upstream_response.close()
+            return 416, False, Proxy._range_not_satisfiable(total_len), None
+
+        Proxy._set_range_headers(headers, range_start, total_len)
+        return 206, True, None, total_len - range_start
+
+    @staticmethod
+    def _range_chunks(
+        chunks: Iterable[bytes],
+        range_start: int,
+        range_length: int,
+    ) -> Iterator[bytes]:
+        remaining_to_skip = range_start
+        remaining_to_yield = range_length
         for chunk in chunks:
-            if byte_count:
-                skipped = min(byte_count, len(chunk))
+            if remaining_to_yield == 0:
+                break
+
+            if remaining_to_skip:
+                skipped = min(remaining_to_skip, len(chunk))
                 chunk = chunk[skipped:]
-                byte_count -= skipped
+                remaining_to_skip -= skipped
                 if not chunk:
                     continue
-            yield chunk
+
+            chunk = chunk[:remaining_to_yield]
+            remaining_to_yield -= len(chunk)
+            if chunk:
+                yield chunk
+
+    @staticmethod
+    def _response_chunks(
+        upstream_response: requests.Response,
+        range_start: Optional[int],
+        range_length: Optional[int],
+    ) -> Iterator[bytes]:
+        chunks = iter(upstream_response.iter_content(chunk_size=32 * 1024))
+        if range_start is not None and range_length is not None:
+            return Proxy._range_chunks(chunks, range_start, range_length)
+        return chunks
+
+    @staticmethod
+    def _buffered_range_response(
+        content: bytes,
+        range_start: Optional[int],
+        status: int,
+        content_type: Optional[str],
+        headers: dict[str, Any],
+    ) -> Response:
+        if range_start is None:
+            return Response(
+                content,
+                status=status,
+                mimetype=content_type,
+                headers=headers,
+            )
+
+        total_len = len(content)
+        if range_start >= total_len:
+            return Proxy._range_not_satisfiable(total_len)
+
+        body = b"".join(
+            Proxy._range_chunks((content,), range_start, total_len - range_start)
+        )
+        Proxy._set_range_headers(headers, range_start, total_len)
+        return Response(body, status=206, mimetype=content_type, headers=headers)
 
     @staticmethod
     def apply_headers(response: Response):
@@ -705,21 +920,14 @@ class Proxy:
             logger.error(f"Unable to parse headers_str. Error: {e}")
             return Response(f"Unable to parse headers_str. Error: {e}", status=503)
 
-        is_m3u8 = (
+        is_m3u8 = bool(
             ".m3u8" in media_url
             or (content_type and "mpegurl" in content_type.lower())
             or (content_type and "application/vnd.apple.mpegurl" in content_type)
         )
         request_range = request.headers.get("Range")
-        range_match = (
-            re.fullmatch(r"bytes=(\d+)-", request_range.strip(), re.IGNORECASE)
-            if request_range
-            else None
-        )
-        range_start = int(range_match.group(1)) if range_match else None
-        for header_name in list(arg_headers):
-            if header_name.lower() == "range": del arg_headers[header_name]
-        if request_range and not is_m3u8: arg_headers["Range"] = request_range
+        range_start = Proxy._parse_range_start(request_range)
+        Proxy._apply_upstream_range(arg_headers, request_range, is_m3u8)
 
 
 
@@ -778,7 +986,7 @@ class Proxy:
             else: logger.warning("'request_id' not available, skipping source switch")
             return Response(f"Upstream error {e}", status=503) 
         
-        ############# Debugging output for proxy #################
+        # Debugging output for proxy #####################################################
         logger.debug("")
         logger.debug(f"{'-'*40} Debugging output for proxy {'-'*40}")
         logger.debug(f"request.url: {request.url}")
@@ -791,7 +999,7 @@ class Proxy:
         logger.debug(f"id {id} | index {index}")
         logger.debug(f"{'-'*80}")
         logger.debug("")
-        ##########################################################
+        ##################################################################################
 
         # Log unusual but legal request ##################################################
         if upstream_response.status_code == 416:
@@ -819,53 +1027,16 @@ class Proxy:
         keys_to_remove = [k for k in sanitized_headers if 'imagex' in k.lower() or 'png' in k.lower()]
         for k in keys_to_remove: sanitized_headers.pop(k, None)
 
-        response_status = upstream_response.status_code
-        is_range_slice = False
-        if (
-            response_status == 200
-            and range_start is not None
-            and not is_m3u8
-        ):
-            content_encoding = upstream_response.headers.get("Content-Encoding", "identity")
-            content_length = upstream_response.headers.get("Content-Length")
-            try:
-                total_len = int(content_length) if content_length is not None else None
-            except ValueError:
-                total_len = None
-
-            if content_encoding.lower() not in ("", "identity"):
-                total_len = None
-
-            if total_len is not None and total_len >= 0:
-                if range_start >= total_len:
-                    upstream_response.close()
-                    resp = Response(
-                        status=416,
-                        headers={
-                            "Content-Range": f"bytes */{total_len}",
-                            "Accept-Ranges": "bytes",
-                        },
-                    )
-                    return Proxy.apply_headers(resp)
-
-                response_status = 206
-                is_range_slice = True
-                for header_name in list(sanitized_headers):
-                    if header_name.lower() in (
-                        "content-range",
-                        "content-length",
-                        "accept-ranges",
-                    ):
-                        sanitized_headers.pop(header_name)
-                sanitized_headers["Content-Range"] = (
-                    f"bytes {range_start}-{total_len - 1}/{total_len}"
-                )
-                sanitized_headers["Content-Length"] = str(total_len - range_start)
-                sanitized_headers["Accept-Ranges"] = "bytes"
-            else:
-                logger.warning(
-                    "Unable to honor byte range because upstream response has no usable Content-Length"
-                )
+        response_status, is_range_slice, range_error, range_length = (
+            Proxy._prepare_stream_range(
+                upstream_response,
+                range_start,
+                sanitized_headers,
+                enabled=not is_m3u8,
+            )
+        )
+        if range_error:
+            return Proxy.apply_headers(range_error)
 
         if is_m3u8 and upstream_response.status_code in (200, 203, 206):
             content = upstream_response.content
@@ -881,46 +1052,15 @@ class Proxy:
                 ignore_subtitle=ignore_subtitle,
                 keep_one_audio=keep_one_audio,
             )
-            updated_bytes = updated_content.encode("utf-8")
-            playlist_status = upstream_response.status_code
-            if range_start is not None:
-                total_len = len(updated_bytes)
-                if range_start >= total_len:
-                    upstream_response.close()
-                    resp = Response(
-                        status=416,
-                        headers={
-                            "Content-Range": f"bytes */{total_len}",
-                            "Accept-Ranges": "bytes",
-                        },
-                    )
-                    return Proxy.apply_headers(resp)
-
-                updated_bytes = b"".join(
-                    Proxy._skip_bytes((updated_bytes,), range_start)
-                )
-                playlist_status = 206
-                for header_name in list(sanitized_headers):
-                    if header_name.lower() in (
-                        "content-range",
-                        "content-length",
-                        "accept-ranges",
-                    ):
-                        sanitized_headers.pop(header_name)
-                sanitized_headers["Content-Range"] = (
-                    f"bytes {range_start}-{total_len - 1}/{total_len}"
-                )
-                sanitized_headers["Content-Length"] = str(len(updated_bytes))
-                sanitized_headers["Accept-Ranges"] = "bytes"
-
-            upstream_response.close()
-            resp = Response(
-                updated_bytes,
-                status=playlist_status,
-                mimetype=content_type,
-                headers=sanitized_headers,
+            resp = Proxy._buffered_range_response(
+                updated_content.encode("utf-8"),
+                range_start,
+                upstream_response.status_code,
+                content_type,
+                sanitized_headers,
             )
-            logger.info(f"{playlist_status} | {round(time.time() - start_time, 2)}s | Parsing m3u8 {request.url}")
+            upstream_response.close()
+            logger.info(f"{resp.status_code} | {round(time.time() - start_time, 2)}s | Parsing m3u8 {request.url}")
             return Proxy.apply_headers(resp)
 
         def generate_media():
@@ -928,16 +1068,12 @@ class Proxy:
             MIN_SPEED_KBS = bitrate_kbs if bitrate_kbs and bitrate_kbs > 256 else 256
             
             speed_window = Proxy._speed_window_for(id)
-            chunks = Proxy._skip_bytes(
-                upstream_response.iter_content(chunk_size=32 * 1024),
-                range_start if is_range_slice and range_start is not None else 0,
+            chunks = Proxy._response_chunks(
+                upstream_response,
+                range_start,
+                range_length,
             )
             source_index = index.split(":", 1)[0] if index else None
-            bytes_to_yield = (
-                int(sanitized_headers["Content-Length"])
-                if is_range_slice
-                else None
-            )
             first_chunk = True
             
             try:
@@ -953,12 +1089,6 @@ class Proxy:
 
                     if not chunk:
                         continue
-
-                    if bytes_to_yield is not None:
-                        if bytes_to_yield == 0:
-                            break
-                        chunk = chunk[:bytes_to_yield]
-                        bytes_to_yield -= len(chunk)
 
                     # Strip leading non-MPEG-TS junk/image bytes from the initial chunk
                     if first_chunk:
@@ -979,77 +1109,21 @@ class Proxy:
                     if chunk_len == 0:
                         continue
 
-                    # Avoid division by zero by ensuring a minimum read time
-                    actual_read_time = max(read_time, 0.0001)
-                    # Calculate current speed in KB/s
-                    current_speed = (chunk_len / 1024) / actual_read_time
-                    elapsed_time, total_bytes, total_read_time = Proxy._record_speed_sample(
+                    if Proxy._evaluate_stream_speed(
                         speed_window,
                         read_end,
                         chunk_len,
-                        actual_read_time,
+                        read_time,
                         MIN_EVALUATION_SECONDS,
                         source_index,
-                    )
-
-                    # Calculate rolling speed only if we have enough data and time has elapsed
-                    if elapsed_time >= MIN_EVALUATION_SECONDS and total_read_time > 0:
-                        rolling_speed = (total_bytes / 1024) / total_read_time
-                    else:
-                        rolling_speed = None
-
-                    if current_speed < MIN_SPEED_KBS and (
-                        rolling_speed is None or rolling_speed >= MIN_SPEED_KBS
+                        MIN_SPEED_KBS,
+                        id,
+                        index,
+                        allow_source_switch=not is_range_slice,
                     ):
-                        rolling_status = (
-                            "not available yet"
-                            if rolling_speed is None
-                            else f"{rolling_speed:.2f} / {MIN_SPEED_KBS} KB/s"
-                        )
-                        logger.warning(
-                            f"Upstream speed for id '{id}' low: {current_speed:.2f} KB/s "
-                            f"(rolling speed: {rolling_status})"
-                        )
-
-                    if (
-                        rolling_speed is not None
-                        and rolling_speed < MIN_SPEED_KBS
-                        and not is_range_slice
-                    ):
-                        if id and index:
-                            logger.error(
-                                f"Terminating stream 'id' {id}. Upstream rolling network speed dropped to: {rolling_speed:.2f} KB/s "
-                                f"(Read Time: {total_read_time:.2f}s | Wall Time: {elapsed_time:.2f}s) | Bitrate Threshold: {MIN_SPEED_KBS} KB/s"
-                            )
-                            logger.error(f"Slow upstream speed for id '{id}': {rolling_speed:.2f} KB/s")
-                            web_res = web_cache.get(id)
-                            if web_res:
-                                current_index = int(web_res.get('current_index'))
-                                requested_source_index = int(index.split(':')[0])
-                                logger.debug(
-                                    f"current_index: {current_index} | "
-                                    f"source_index: {requested_source_index}"
-                                )
-                                if current_index == requested_source_index:
-                                    if web_cache.switch_source(id):
-                                        break
-                                    else:
-                                        logger.warning('Ignoring source switch since no other sources available. Resetting speed evaluation window.')
-                                        with Proxy._speed_windows_lock:
-                                            speed_window.chunks.clear()
-                                            speed_window.started_at = time.monotonic()
-                                            speed_window.last_chunk_at = None
-                                else:
-                                    logger.warning('Ignoring source switch since source already switched.')
-                            else:
-                                logger.warning("'id' or 'index' not available, skipping source switch")
-
-                        else:
-                            logger.error(f"Upstream network speed dropped to: {rolling_speed:.2f} KB/s, below threshold of {MIN_SPEED_KBS} KB/s. But 'id' or 'index' not available, skipping source switch.")
+                        break
 
                     yield chunk
-                    if bytes_to_yield == 0:
-                        break
 
             except Exception as e:
                 logger.error(f"Error while yielding chunk. Error: {e}")
