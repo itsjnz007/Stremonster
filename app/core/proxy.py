@@ -598,7 +598,7 @@ class Proxy:
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
         response.headers["Connection"] = "close"
-        response.headers["Accept-Ranges"] = "bytes"
+        # response.headers["Accept-Ranges"] = "bytes"
         return response
 
     @staticmethod
