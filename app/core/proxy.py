@@ -707,6 +707,7 @@ class Proxy:
         for header_name in list(arg_headers):
             if header_name.lower() == "range": del arg_headers[header_name]
         if request_range and request_range != "bytes=0-": arg_headers["Range"] = request_range
+        logger.debug(f"arg_headers: {arg_headers}\n")
 
 
         ############# New logic to determine if the media is segmented (HLS/DASH) or not
