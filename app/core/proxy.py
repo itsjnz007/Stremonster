@@ -598,7 +598,7 @@ class Proxy:
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
         response.headers["Connection"] = "close"
-        # response.headers["Accept-Ranges"] = "bytes"
+        response.headers["Accept-Ranges"] = "bytes"
         return response
 
     @staticmethod
@@ -706,7 +706,7 @@ class Proxy:
         request_range = request_headers.get("Range") or request_headers.get("range")
         for header_name in list(arg_headers):
             if header_name.lower() == "range": del arg_headers[header_name]
-        if request_range and not is_m3u8: arg_headers["Range"] = request_range
+        if request_range and request_range != "bytes=0-": arg_headers["Range"] = request_range
 
 
         ############# New logic to determine if the media is segmented (HLS/DASH) or not
