@@ -587,7 +587,7 @@ class Proxy:
     
     @staticmethod
     def apply_headers(response: Response):
-        excluded_headers = ['content-encoding', 'content-length', 'transfer-encoding', 'connection']
+        excluded_headers = ['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'accept-ranges']
         for header in excluded_headers:
             response.headers.pop(header, None)
 
@@ -598,7 +598,7 @@ class Proxy:
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
         response.headers["Connection"] = "close"
-        response.headers["Accept-Ranges"] = "bytes"
+        # response.headers["Accept-Ranges"] = "bytes"
         return response
 
     @staticmethod
@@ -760,7 +760,8 @@ class Proxy:
             return Response(f"Upstream error {e}", status=503) 
         
         ############# Debugging output for proxy #################
-        logger.debug(f"\n{'-'*40} Debugging output for proxy {'-'*40}")
+        logger.debug("")
+        logger.debug(f"{'-'*40} Debugging output for proxy {'-'*40}")
         logger.debug(f"request.url: {request.url}")
         logger.debug(f"request.args: {request.args}")
         logger.debug(f"request_headers: {request_headers}")
