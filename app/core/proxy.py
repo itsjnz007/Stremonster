@@ -696,7 +696,6 @@ class Proxy:
         except Exception as e: 
             logger.error(f"Unable to parse headers_str. Error: {e}")
             return Response(f"Unable to parse headers_str. Error: {e}", status=503)
-        logger.debug(f"arg_headers: {arg_headers}")
 
         is_m3u8 = (
             ".m3u8" in media_url
@@ -706,7 +705,7 @@ class Proxy:
         request_range = request_headers.get("Range") or request_headers.get("range")
         for header_name in list(arg_headers):
             if header_name.lower() == "range": del arg_headers[header_name]
-        if request_range and request_range != "bytes=0-": arg_headers["Range"] = request_range
+        if request_range and not is_m3u8: arg_headers["Range"] = request_range
         logger.debug(f"arg_headers: {arg_headers}\n")
 
 
