@@ -19,7 +19,7 @@ from app.core.parsers import Parsers
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-logger = Logger("proxy", logging.INFO)
+logger = Logger("proxy", logging.DEBUG)
 session = requests.Session()
 web_cache = WebCache()
 threadpool = MultiThreading(1)
@@ -701,7 +701,7 @@ class Proxy:
         request_range = request_headers.get("Range") or request_headers.get("range")
         for header_name in list(arg_headers):
             if header_name.lower() == "range": del arg_headers[header_name]
-        # if request_range and not is_m3u8: arg_headers["Range"] = request_range
+        if request_range and not is_m3u8: arg_headers["Range"] = request_range
 
 
         ############# New logic to determine if the media is segmented (HLS/DASH) or not
