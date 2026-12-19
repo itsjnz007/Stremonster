@@ -683,14 +683,9 @@ class Proxy:
         except (ValueError, TypeError): bitrate_kbs = None
         media_headers = request.args.get("headers", "{}")
         if not media_headers: raise Exception("No media_headers found")
-        logger.debug(f"request.url: {request.url}")
-        logger.debug(f"request.args: {request.args}")
-        logger.debug(f"id {id} | index {index}\n{'-'*10}\nmedia_url {media_url}\n{'-'*10}")
-        logger.debug(f"media_headers: {media_headers}")
 
         # Request arguments
         request_headers = dict(request.headers)
-        logger.debug(f"request_headers: {request_headers}")
 
         try: arg_headers = json.loads(media_headers)
         except Exception as e: 
@@ -706,7 +701,7 @@ class Proxy:
         for header_name in list(arg_headers):
             if header_name.lower() == "range": del arg_headers[header_name]
         if request_range and not is_m3u8: arg_headers["Range"] = request_range
-        logger.debug(f"arg_headers: {arg_headers}\n")
+
 
 
         ############# New logic to determine if the media is segmented (HLS/DASH) or not
@@ -763,6 +758,18 @@ class Proxy:
                 web_cache.switch_source(id)
             else: logger.warning("'request_id' not available, skipping source switch")
             return Response(f"Upstream error {e}", status=503) 
+        
+        ############# Debugging output for proxy #################
+        logger.debug("############# Debugging output for proxy #################")
+        logger.debug(f"request.url: {request.url}")
+        logger.debug(f"request.args: {request.args}")
+        logger.debug(f"request_headers: {request_headers}")
+        logger.debug(f"arg_headers: {arg_headers}\n")
+        logger.debug(f"media_headers: {media_headers}")
+        logger.debug(f"response.status_code: {upstream_response.status_code}")
+        logger.debug(f"id {id} | index {index}\n{'-'*10}\nmedia_url {media_url}\n{'-'*10}")
+        logger.debug("\n")
+        ##########################################################
 
         # Log unusual but legal request ##################################################
         if upstream_response.status_code == 416:
