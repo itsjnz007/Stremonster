@@ -19,7 +19,7 @@ from app.core.parsers import Parsers
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-logger = Logger("proxy", logging.DEBUG)
+logger = Logger("proxy", logging.INFO)
 session = requests.Session()
 web_cache = WebCache()
 threadpool = MultiThreading(1)
