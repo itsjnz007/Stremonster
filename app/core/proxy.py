@@ -690,7 +690,9 @@ class Proxy:
         logger.debug(f"request_headers: {request_headers}")
 
         try: arg_headers = json.loads(media_headers)
-        except Exception as e: return Response(f"Unable to parse headers_str. Error: {e}", status=503)
+        except Exception as e: 
+            logger.error(f"Unable to parse headers_str. Error: {e}")
+            return Response(f"Unable to parse headers_str. Error: {e}", status=503)
         logger.debug(f"arg_headers: {arg_headers}")
 
         is_m3u8 = (
