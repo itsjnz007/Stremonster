@@ -760,14 +760,15 @@ class Proxy:
             return Response(f"Upstream error {e}", status=503) 
         
         ############# Debugging output for proxy #################
-        logger.debug("############# Debugging output for proxy #################")
+        logger.debug("\n############# Debugging output for proxy #################")
         logger.debug(f"request.url: {request.url}")
         logger.debug(f"request.args: {request.args}")
         logger.debug(f"request_headers: {request_headers}")
         logger.debug(f"arg_headers: {arg_headers}\n")
         logger.debug(f"media_headers: {media_headers}")
         logger.debug(f"response.status_code: {upstream_response.status_code}")
-        logger.debug(f"id {id} | index {index}\n{'-'*10}\nmedia_url {media_url}\n{'-'*10}")
+        logger.debug(f"id {id} | index {index}")
+        logger.debug(f"media_url {media_url}\n{'-'*10}")
         logger.debug("\n")
         ##########################################################
 
