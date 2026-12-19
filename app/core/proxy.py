@@ -683,7 +683,8 @@ class Proxy:
         except (ValueError, TypeError): bitrate_kbs = None
         media_headers = request.args.get("headers", "{}")
         if not media_headers: raise Exception("No media_headers found")
-        logger.debug(f"id {id} | index {index}\n{'-'*10}\nmedia_url {media_url}\n{'-'*10}\nmedia_headers {media_headers}")
+        logger.debug(f"id {id} | index {index}\n{'-'*10}\nmedia_url {media_url}\n{'-'*10}")
+        logger.debug(f"media_headers: {media_headers}")
 
         # Request arguments
         request_headers = dict(request.headers)
