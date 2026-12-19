@@ -769,7 +769,8 @@ class Proxy:
         logger.debug(f"media_headers: {media_headers}")
         logger.debug(f"response.status_code: {upstream_response.status_code}")
         logger.debug(f"id {id} | index {index}")
-        logger.debug(f"\n{'-'*120}")
+        logger.debug(f"{'-'*80}")
+        logger.debug("")
         ##########################################################
 
         # Log unusual but legal request ##################################################
