@@ -587,7 +587,7 @@ class Proxy:
     
     @staticmethod
     def apply_headers(response: Response):
-        excluded_headers = ['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'accept-ranges']
+        excluded_headers = ['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'accept-ranges', 'accept']
         for header in excluded_headers:
             response.headers.pop(header, None)
 
