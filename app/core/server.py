@@ -3,7 +3,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Optional
 from app.models.responses import ExternalWebResponse, Subtitle, WebResponse
 from app.sources import torrentio as torrentio_module
@@ -11,7 +13,7 @@ from flask import Flask, request, send_from_directory
 from flask.wrappers import Response
 from werkzeug.exceptions import NotFound
 from app.core.logger import Logger
-from app.config import CACHE_DIR, MANIFEST_CATALOG, MANIFEST_MIGRATE, MANIFEST_TORRENTS, MANIFEST_WEB, USE_CACHE_UPTO
+from app.config import CACHE_DIR, MANIFEST_CATALOG, MANIFEST_MIGRATE, MANIFEST_TORRENTS, MANIFEST_WEB, STREAM_RESPONSE_TIMEOUT_SECONDS, USE_CACHE_UPTO
 from app.core.caching import TmdbCache, WebCache, TorrentCache, processing_cache
 from app.core.multithreading import MultiThreading
 from app.core.proxy import respond_with, Proxy
@@ -25,6 +27,12 @@ app = Flask(__name__)
 register_file_browser(app)
 UI_DIST = Path(__file__).resolve().parents[1] / "ui" / "dist"
 thread_pool_torrent = MultiThreading(max_workers=2)
+web_stream_executor = ThreadPoolExecutor(max_workers=2)
+web_stream_start_lock = threading.Lock()
+torrent_stream_executor = ThreadPoolExecutor(max_workers=2)
+torrent_stream_start_lock = threading.Lock()
+WEB_PENDING_MESSAGE = "Web stream search is still running in the background. Please refresh shortly."
+TORRENT_PENDING_MESSAGE = "Torrent search is still running in the background. Please refresh shortly."
 cinemeta = Cinemeta()
 tmdb_cache = TmdbCache()
 web_cache = WebCache()
@@ -94,6 +102,16 @@ def prefetch_next_episode(id: str):
     else:
         logger.warning(f"No next episode found for series ID {id} or item already cached.")
 
+def pending_stream_response(message: str) -> Response:
+    return respond_with({'streams': [
+        ExternalWebResponse(
+            title=message,
+            name="Still searching",
+            externalUrl="https://nuvio.tv/",
+            subtitles=[]
+        )
+    ]})
+
 @app.route('/web/stream/<type>/<id>.json')
 def get_web_stream(type: str, id: str) -> Response:
     logger.info(f"GET /web/stream/{type}/{id}.json")
@@ -102,9 +120,18 @@ def get_web_stream(type: str, id: str) -> Response:
 
     
     start_time = time.time()
+    response_deadline = start_time + STREAM_RESPONSE_TIMEOUT_SECONDS
     user_agent = request.headers.get('User-Agent')
 
-    while processing_cache.get_status(id, 'web') and start_time+120>time.time(): time.sleep(0.1)
+    # Lock to prevent multiple simultaneous processing for the same ID
+    while processing_cache.get_status(id, 'web'):
+        remaining = response_deadline - time.time()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.1, remaining))
+    if processing_cache.get_status(id, 'web'):
+        logger.info(f"Web stream search still running for {id}; returning pending response.")
+        return pending_stream_response(WEB_PENDING_MESSAGE)
 
     cache = web_cache.get(id, USE_CACHE_UPTO)
     if cache:
@@ -120,12 +147,41 @@ def get_web_stream(type: str, id: str) -> Response:
         return respond_with(formatted_result)
 
     logger.info("Cache invalid, recalculating...")
-    processing_cache.start(id, 'web')
-    streams = stream_extractor.extract(id, type, seek=2, user_agent=user_agent)
+    def fetch_streams() -> Optional[list[WebResponse]]:
+        streams: Optional[list[WebResponse]] = None
+        try:
+            streams = stream_extractor.extract(id, type, seek=2, user_agent=user_agent)
+            return streams
+        except Exception as error:
+            logger.error(f"Web stream search failed for {id}: {error}")
+            raise
+        finally:
+            processing_cache.finish(id, 'web', bool(streams))
+
+    with web_stream_start_lock:
+        if processing_cache.get_status(id, 'web'):
+            logger.info(f"Web stream search already started for {id}; returning pending response.")
+            return pending_stream_response(WEB_PENDING_MESSAGE)
+        processing_cache.start(id, 'web')
+        try:
+            future = web_stream_executor.submit(fetch_streams)
+        except Exception:
+            processing_cache.finish(id, 'web', False)
+            raise
+
+    try:
+        streams = future.result(timeout=max(0, response_deadline - time.time()))
+    except FuturesTimeoutError:
+        if future.done():
+            raise
+        logger.info(
+            f"Web stream search exceeded {STREAM_RESPONSE_TIMEOUT_SECONDS}s for {id}; "
+            "returning pending response."
+        )
+        return pending_stream_response(WEB_PENDING_MESSAGE)
+
     if streams:
-        processing_cache.finish(id, 'web', True)
         return respond_with({'streams': streams})
-    processing_cache.finish(id, 'web', False)
 
     logger.info(f"Total time taken: {time.time() - start_time:.2f}s")
     return respond_with({'streams': []})
@@ -194,6 +250,7 @@ def get_torrent_stream(type: str, id: str) -> Response:
     if type not in ('movie', 'series'): return respond_with({'error': 'Invalid type'})
 
     start_time = time.time()
+    response_deadline = start_time + STREAM_RESPONSE_TIMEOUT_SECONDS
     user_agent = request.headers.get('User-Agent', '')
     has_browser_token = any(token in user_agent.lower() for token in [
         'chrome', 'firefox', 'safari', 'edg', 'opera', 'msie', 'trident'
@@ -210,23 +267,60 @@ def get_torrent_stream(type: str, id: str) -> Response:
             return torrentio_module.get_series(id, thread_pool_torrent, True)
 
     time.sleep(1)
-    while processing_cache.get_status(id, 'torrent') and start_time+120>time.time(): time.sleep(0.1)
+    while processing_cache.get_status(id, 'torrent'):
+        remaining = response_deadline - time.time()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.1, remaining))
+    if processing_cache.get_status(id, 'torrent'):
+        logger.info(f"Torrent stream search still running for {id}; returning pending response.")
+        return pending_stream_response(TORRENT_PENDING_MESSAGE)
         
     cache = torrent_cache.get(key=id, upto_mins=USE_CACHE_UPTO)
     if cache:
         logger.info("Returning cached torrent result...")
         return respond_with(cache)
-        # return respond_otherwise(cache)
-    else:
-        while processing_cache.get_status(id, 'web') and start_time+120>time.time(): time.sleep(0.1)
+
+    def fetch_torrents():
+        result = None
+        try:
+            web_wait_deadline = time.time() + 120
+            while processing_cache.get_status(id, 'web') and time.time() < web_wait_deadline:
+                time.sleep(0.1)
+            result = calculate()
+            if result:
+                torrent_cache.set(id, {'streams': result})
+            return result
+        except Exception as error:
+            logger.error(f"Torrent stream search failed for {id}: {error}")
+            raise
+        finally:
+            processing_cache.finish(id, 'torrent', bool(result))
+
+    with torrent_stream_start_lock:
+        if processing_cache.get_status(id, 'torrent'):
+            logger.info(f"Torrent stream search already started for {id}; returning pending response.")
+            return pending_stream_response(TORRENT_PENDING_MESSAGE)
         processing_cache.start(id, 'torrent')
-        result = calculate()
-        processing_cache.finish(id, 'torrent', bool(result))
-        if result:
-            formatted_result = {'streams': result}
-            torrent_cache.set(id, formatted_result)
-            return respond_with(formatted_result)
-            # return respond_otherwise(formatted_result)
+        try:
+            future = torrent_stream_executor.submit(fetch_torrents)
+        except Exception:
+            processing_cache.finish(id, 'torrent', False)
+            raise
+
+    try:
+        result = future.result(timeout=max(0, response_deadline - time.time()))
+    except FuturesTimeoutError:
+        if future.done():
+            raise
+        logger.info(
+            f"Torrent stream search exceeded {STREAM_RESPONSE_TIMEOUT_SECONDS}s for {id}; "
+            "returning pending response."
+        )
+        return pending_stream_response(TORRENT_PENDING_MESSAGE)
+
+    if result:
+        return respond_with({'streams': result})
 
     logger.info(f"Total time taken to fetch torrent stream: {time.time() - start_time:.2f} seconds")
     logger.warning(f"No torrent stream found for {type} with ID {id}")
