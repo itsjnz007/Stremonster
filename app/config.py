@@ -106,10 +106,10 @@ MANIFEST_CATALOG: dict[str, object] = {
     "catalogs": get_catalog_metadata()
 }
 
-USE_CACHE_UPTO: int = 60*3
-GENERIC_REQUEST_TIMEOUT = 15
-MIN_VIDEO_LENGTH_SECONDS = 120
-STREAM_RESPONSE_TIMEOUT_SECONDS = 55
+USE_CACHE_UPTO: int = 60*3 # in hours
+GENERIC_REQUEST_TIMEOUT = 15 # in seconds
+MIN_VIDEO_LENGTH_SECONDS = 60*5 # in seconds
+STREAM_RESPONSE_TIMEOUT_SECONDS = 50 # in seconds
 
 if __name__ == "__main__":
     from pprint import pprint
