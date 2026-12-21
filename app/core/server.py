@@ -106,7 +106,7 @@ def pending_stream_response(message: str) -> Response:
     return respond_with({'streams': [
         ExternalWebResponse(
             title=message,
-            name="Still searching",
+            name="Still Searching ;)",
             externalUrl="https://nuvio.tv/",
             subtitles=[]
         )
