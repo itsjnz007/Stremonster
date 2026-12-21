@@ -3,14 +3,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import threading, shutil, os
-from app.config import TUNNEL_URL, LOCAL_URL
+from app.config import TUNNEL_URL, LOCAL_URL, MIN_VIDEO_LENGTH_SECONDS
 from flask import Response, request, jsonify, stream_with_context
 from urllib.parse import quote, urlparse
 from app.core.logger import Logger
 import json, re, urllib3, logging, time, requests, pycurl, subprocess
 from typing import Optional, Any, ClassVar, Iterable, Iterator
 from app.core.caching import WebCache
-from app.models.responses import WebResponse, SpeedWindow
+from app.models.responses import WebResponse, SpeedWindow, StreamTestResult
 from typing import Optional
 from flask import request, Response, stream_with_context
 from app.core.multithreading import MultiThreading
@@ -339,23 +339,22 @@ class Proxy:
             break
 
         return None
-    
 
     @staticmethod
     def test_stream(
         stream: WebResponse,
         test_seconds: float = 1.0,
         network_timeout: int = 30,
-    ) -> tuple[bool, Optional[int]]:
+    ) -> StreamTestResult:
         url = stream.get("url")
         if not url:
             logger.error("Stream test failed: Missing URL")
-            return False, None
+            return StreamTestResult(passed=False)
 
         mpv = shutil.which("mpv")
         if not mpv:
             logger.error("Unable to test stream: mpv is not installed")
-            return False, None
+            return StreamTestResult(passed=False)
 
         headers = stream.get("headers") or {}
         effective_length = max(float(test_seconds), 0.5)
@@ -375,6 +374,7 @@ class Proxy:
             "--demuxer-readahead-secs=0.5",
             "--no-config", # Ignore user config files to ensure consistent behavior
             "--msg-level=all=info",
+            "--term-playing-msg=VIDEO_LENGTH:${=duration}",
         ]
 
         if headers:
@@ -408,31 +408,49 @@ class Proxy:
                 if match:
                     bitrate_KBps = round(int(match.group(1)) / 8)
 
-                logger.info(f"Stream playback test passed ({bitrate_KBps} KB/s): {url}")
-                return True, bitrate_KBps
+                duration_match = re.search(
+                    r"VIDEO_LENGTH:(\d+(?:\.\d+)?)", output
+                )
+                video_length_seconds = (
+                    float(duration_match.group(1)) if duration_match else None
+                )
+                video_length = (
+                    f"{video_length_seconds:.1f} s"
+                    if video_length_seconds is not None
+                    else "unknown"
+                )
+                logger.info(
+                    f"Stream playback test passed "
+                    f"({bitrate_KBps} KB/s, video length: {video_length}): {url}"
+                )
+                return StreamTestResult(
+                    passed=True,
+                    bitrate_kbs=bitrate_KBps,
+                    video_length_seconds=video_length_seconds,
+                )
 
             logger.error(
                 f"Stream playback test failed (exit code {proc.returncode}): {url}"
             )
-            return False, None
+            return StreamTestResult(passed=False)
 
         except subprocess.TimeoutExpired:
             if proc:
                 proc.kill()
                 proc.communicate()
             logger.warning(f"Stream playback test timed out after {hard_timeout}s: {url}")
-            return False, None
+            return StreamTestResult(passed=False)
 
         except FileNotFoundError:
             logger.error("Unable to test stream: mpv executable not found")
-            return False, None
+            return StreamTestResult(passed=False)
 
         except Exception as e:
             if proc and proc.poll() is None:
                 proc.kill()
                 proc.communicate()
             logger.error(f"Stream playback test failed: {e}")
-            return False, None
+            return StreamTestResult(passed=False)
 
 
 
@@ -494,12 +512,23 @@ class Proxy:
             }
             for sub in stream['subtitles']
         ]
-        test_passed, detected_bitrate = Proxy.test_stream(stream)
-        if not test_passed:
+        test_result = Proxy.test_stream(stream)
+        if not test_result.passed:
             logger.error("Stream failed playback validation. Rejecting source.")
             return None
+        if test_result.video_length_seconds is None:
+            logger.warning(
+                "Unable to determine video length. Ignoring source length validation."
+            )
+        elif test_result.video_length_seconds < MIN_VIDEO_LENGTH_SECONDS:
+            logger.error(
+                f"Video is shorter than {MIN_VIDEO_LENGTH_SECONDS} seconds. "
+                "Rejecting source."
+            )
+            return None
         stream['url'] = Proxy.add_proxy(og_stream_url, headers_str, stream_type=stream_type)
-        if detected_bitrate: stream["url"] = Proxy.add_bitrate(stream["url"], detected_bitrate)
+        if test_result.bitrate_kbs:
+            stream["url"] = Proxy.add_bitrate(stream["url"], test_result.bitrate_kbs)
 
         return stream
 
@@ -1158,4 +1187,4 @@ class Proxy:
         return Proxy.apply_headers(resp)
 
 # if __name__ == "__main__":
-#     print(Proxy.test_stream({"url": "https://norway-canary.bigbang.cymru/origin_tv/tv/tmdb-291507/S01E03/index.m3u8.png?exp=1795559400&sig=f4979cebb15f99ac8726c1643cab270e27b218172d7d03efa7b58a59d18b11e4", "headers": {}}, test_seconds=1))
+#     print(Proxy.test_stream({"url": "https://something.dpdns.org/redirect.mp4?id=tt11379026:2:18&idx=0", "headers": {}}, test_seconds=1))

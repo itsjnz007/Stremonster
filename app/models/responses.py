@@ -50,6 +50,13 @@ class TorrentResponse(TypedDict):
 
 
 @dataclass
+class StreamTestResult:
+    passed: bool
+    bitrate_kbs: Optional[int] = None
+    video_length_seconds: Optional[float] = None
+
+
+@dataclass
 class Segment:
     url: str
     duration: float

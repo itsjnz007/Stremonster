@@ -108,6 +108,7 @@ MANIFEST_CATALOG: dict[str, object] = {
 
 USE_CACHE_UPTO: int = 60*3
 GENERIC_REQUEST_TIMEOUT = 15
+MIN_VIDEO_LENGTH_SECONDS = 120
 
 if __name__ == "__main__":
     from pprint import pprint
