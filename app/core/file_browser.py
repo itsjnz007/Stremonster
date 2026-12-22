@@ -1326,10 +1326,11 @@ def _resolve_file_browser_share_target(
     root, target = _resolve_file_browser_path(relative_path)
     relative_target = target.relative_to(root)
     if (
-        not target.is_file()
+        not (target.is_file() or target.is_dir())
         or not relative_target.parts
         or relative_target.parts[0] != root_name
         or FILE_BROWSER_PASSCODE_HASH_FILENAME in relative_target.parts
+        or FILE_BROWSER_UPLOAD_STAGING_DIRECTORY in relative_target.parts
     ):
         abort(404)
 
@@ -1426,31 +1427,106 @@ def delete_file_browser_share(root_name: str, share_id: str) -> Response:
 
 @file_browser_blueprint.route(
     "/file-browser-share/<root_name>/<token>",
+    defaults={"relative_path": ""},
     methods=["GET"],
 )
-def file_browser_shared_file(root_name: str, token: str) -> Response | WerkzeugResponse:
+@file_browser_blueprint.route(
+    "/file-browser-share/<root_name>/<token>/<path:relative_path>",
+    methods=["GET"],
+)
+def file_browser_shared_file(
+    root_name: str,
+    token: str,
+    relative_path: str,
+) -> Response | WerkzeugResponse:
     share = _file_browser_share_record(root_name, token)
     if share is None:
         abort(404)
 
     root = FILE_BROWSER_ROOT.resolve()
-    target = Path(share["absolute_path"])
-    if not target.is_absolute():
+    shared_target = Path(share["absolute_path"])
+    if not shared_target.is_absolute():
         abort(404)
+    try:
+        resolved_shared_target = shared_target.resolve(strict=True)
+        relative_shared_target = resolved_shared_target.relative_to(root)
+    except (OSError, ValueError):
+        abort(404)
+    if (
+        resolved_shared_target != shared_target
+        or not (resolved_shared_target.is_file() or resolved_shared_target.is_dir())
+        or not relative_shared_target.parts
+        or relative_shared_target.parts[0] != root_name
+        or FILE_BROWSER_PASSCODE_HASH_FILENAME in relative_shared_target.parts
+        or FILE_BROWSER_UPLOAD_STAGING_DIRECTORY in relative_shared_target.parts
+    ):
+        abort(404)
+
+    requested_path = Path(relative_path)
+    if requested_path.is_absolute() or ".." in requested_path.parts:
+        abort(404)
+    if resolved_shared_target.is_file() and requested_path.parts:
+        abort(404)
+
+    target = resolved_shared_target
+    for path_part in requested_path.parts:
+        target = target / path_part
+        if target.is_symlink():
+            abort(404)
     try:
         resolved_target = target.resolve(strict=True)
         relative_target = resolved_target.relative_to(root)
+        resolved_target.relative_to(resolved_shared_target)
     except (OSError, ValueError):
         abort(404)
     if (
         resolved_target != target
-        or not resolved_target.is_file()
-        or not relative_target.parts
-        or relative_target.parts[0] != root_name
+        or not (resolved_target.is_file() or resolved_target.is_dir())
         or FILE_BROWSER_PASSCODE_HASH_FILENAME in relative_target.parts
         or FILE_BROWSER_UPLOAD_STAGING_DIRECTORY in relative_target.parts
     ):
         abort(404)
+
+    if resolved_target.is_dir():
+        entries: list[FileBrowserEntry] = []
+        for entry in resolved_target.iterdir():
+            if (
+                entry.name in {
+                    FILE_BROWSER_PASSCODE_HASH_FILENAME,
+                    FILE_BROWSER_UPLOAD_STAGING_DIRECTORY,
+                }
+                or entry.is_symlink()
+                or not (entry.is_dir() or entry.is_file())
+            ):
+                continue
+            is_directory = entry.is_dir()
+            entries.append({
+                "name": entry.name,
+                "path": (requested_path / entry.name).as_posix(),
+                "is_directory": is_directory,
+                "size": 0 if is_directory else entry.stat().st_size,
+                "is_shared": False,
+            })
+        entries.sort(
+            key=lambda entry: (not entry["is_directory"], entry["name"].casefold())
+        )
+        response = render_template(
+            "file_browser_shared.html",
+            root_name=root_name,
+            token=token,
+            shared_folder=resolved_shared_target.name,
+            current_path=requested_path.as_posix() if requested_path.parts else "",
+            parent_path=(
+                requested_path.parent.as_posix()
+                if requested_path.parent.parts
+                else ""
+            ),
+            entries=entries,
+        )
+        response = Response(response, mimetype="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return response
 
     response = send_from_directory(
         str(root),
@@ -1933,7 +2009,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
             "path": entry_path,
             "is_directory": is_directory,
             "size": 0 if is_directory else entry.stat().st_size,
-            "is_shared": not is_directory and str(entry.resolve()) in shared_paths,
+            "is_shared": str(entry.resolve()) in shared_paths,
         })
     entries.sort(key=lambda entry: (not entry["is_directory"], entry["name"].casefold()))
 

@@ -1187,4 +1187,4 @@ class Proxy:
         return Proxy.apply_headers(resp)
 
 # if __name__ == "__main__":
-#     print(Proxy.test_stream({"url": "https://something.dpdns.org/redirect.mp4?id=tt11379026:2:18&idx=0", "headers": {}}, test_seconds=1))
+#     print(Proxy.test_stream({"url": "https://something.dpdns.org/stream.m3u8?url=https://totallyacdn.fun/cdn/hls/752611.m3u8?sign=08ys04rYpNUobgbT.RPY-c1F02_CiZOO-YVYQNGR_Vqy7OYuPSjFsaCm7E_lRPqWivIh-kgF1WNBI_eM4fyIBobF6i4eRB4-VtIxd5RdpHMTeSToCF7MnAyC5zc_mpciLXQv_uakrzfr-QZnw4sUGxd_a45SinIICS-q77Z4fb8Z2J7hUzAlDRI3sTCHwW3eIzlGZA92hxJkMrLyttwcQhIktPsHkZvT90Jf5unMJdaJOKR7MUoPHoonQAdij-kfVDUl-OFbfyA&headers=%7B%22referer%22%3A%20%22https%3A%2F%2Fatlantic.bz%2F%22%2C%20%22origin%22%3A%20%22https%3A%2F%2Fatlantic.bz%22%7D&bitrate_kbs=407&id=tt9140554:1:3&id=tt9140554:1:3&index=0:0", "headers": {}}, test_seconds=1))

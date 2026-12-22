@@ -1752,7 +1752,7 @@
                                                 </span>
                                                 <a href="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1' if not entry.is_directory else None) }}">{{ entry.name }}</a>
                                                 {% if entry.is_shared %}
-                                                    <span class="shared-link-indicator" role="img" aria-label="Shared file" title="Shared">
+                                                    <span class="shared-link-indicator" role="img" aria-label="Shared item" title="Shared">
                                                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                                             <path d="M10.5 13.5a4 4 0 0 0 5.66 0l3-3a4 4 0 1 0-5.66-5.66l-1.2 1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                                                             <path d="M13.5 10.5a4 4 0 0 0-5.66 0l-3 3a4 4 0 1 0 5.66 5.66l1.2-1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
@@ -1778,6 +1778,25 @@
                                         <td class="actions-cell">
                                             <div class="entry-actions">
                                                 {% if entry.is_directory %}
+                                                    {% if root_is_protected %}
+                                                        <button
+                                                            class="entry-action icon-action share-button"
+                                                            type="button"
+                                                            data-entry-name="{{ entry.name }}"
+                                                            data-entry-path="{{ entry.path }}"
+                                                            data-entry-type="folder"
+                                                            aria-label="Share {{ entry.name }}"
+                                                            title="Share folder"
+                                                        >
+                                                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                                <circle cx="18" cy="5" r="2.5" stroke="currentColor" stroke-width="1.8"/>
+                                                                <circle cx="6" cy="12" r="2.5" stroke="currentColor" stroke-width="1.8"/>
+                                                                <circle cx="18" cy="19" r="2.5" stroke="currentColor" stroke-width="1.8"/>
+                                                                <path d="m8.2 10.8 7.6-4.5m-7.6 6.9 7.6 4.5" stroke="currentColor" stroke-width="1.8"/>
+                                                            </svg>
+                                                            <span class="sr-only">Share folder</span>
+                                                        </button>
+                                                    {% endif %}
                                                     <button
                                                         class="entry-action icon-action batch-download-button directory-download-button"
                                                         type="button"
@@ -1799,6 +1818,7 @@
                                                             type="button"
                                                             data-entry-name="{{ entry.name }}"
                                                             data-entry-path="{{ entry.path }}"
+                                                            data-entry-type="file"
                                                             aria-label="Share {{ entry.name }}"
                                                             title="Share"
                                                         >
@@ -1940,9 +1960,9 @@
                     <dialog id="file-share-dialog" class="rename-dialog">
                         <form id="file-share-form" class="rename-form">
                             <input id="file-share-path" type="hidden">
-                            <h2>Share file</h2>
+                            <h2 id="file-share-title">Share file</h2>
                             <p id="file-share-name" class="page-subtitle"></p>
-                            <p class="field-help">Anyone with this link can access this file without the root passcode.</p>
+                            <p class="field-help">Anyone with this link can access this item without the root passcode.</p>
                             <label id="file-share-duration-field">
                                 Share for
                                 <span class="share-duration-controls">
@@ -3050,7 +3070,7 @@
                     const indicator = document.createElement("span");
                     indicator.className = "shared-link-indicator";
                     indicator.setAttribute("role", "img");
-                    indicator.setAttribute("aria-label", "Shared file");
+                    indicator.setAttribute("aria-label", "Shared item");
                     indicator.title = "Shared";
                     indicator.innerHTML = `
                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -3136,7 +3156,7 @@
 
                         fileShareListStatus.textContent = fileShareList.childElementCount
                             ? ""
-                            : "No active links for this file.";
+                            : "No active links for this item.";
                     } catch (error) {
                         fileShareListStatus.textContent = error instanceof Error
                             ? error.message
@@ -3148,6 +3168,8 @@
                     button.addEventListener("click", () => {
                         fileShareForm.reset();
                         fileSharePath.value = button.dataset.entryPath;
+                        const itemType = button.dataset.entryType === "folder" ? "folder" : "file";
+                        document.getElementById("file-share-title").textContent = `Share ${itemType}`;
                         fileShareName.textContent = button.dataset.entryName;
                         fileShareStatus.hidden = true;
                         fileShareStatus.textContent = "";

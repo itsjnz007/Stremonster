@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{ shared_folder }} - Shared folder</title>
+    <style>
+        :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+        body { margin: 0; background: Canvas; color: CanvasText; }
+        main { width: min(900px, calc(100% - 32px)); margin: 48px auto; }
+        h1 { margin-bottom: 8px; overflow-wrap: anywhere; }
+        .subtitle { margin-top: 0; color: GrayText; }
+        .breadcrumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
+        .breadcrumbs span { color: GrayText; }
+        .file-card { overflow: hidden; border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); border-radius: 12px; }
+        .card-heading { padding: 16px 20px; border-bottom: 1px solid color-mix(in srgb, CanvasText 18%, transparent); font-weight: 600; }
+        .entry-list { margin: 0; padding: 0; list-style: none; }
+        .entry-list li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 20px; }
+        .entry-list li + li { border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+        .entry-list a { overflow-wrap: anywhere; }
+        .entry-icon { width: 36px; flex: 0 0 36px; color: GrayText; font-size: 11px; }
+        .empty-state { padding: 28px 20px; color: GrayText; }
+        @media (max-width: 600px) { main { margin-top: 24px; } }
+    </style>
+</head>
+<body>
+    <main>
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+            <a href="{{ url_for('file_browser.file_browser_shared_file', root_name=root_name, token=token) }}">{{ shared_folder }}</a>
+            {% if current_path %}
+                {% set breadcrumb_path = namespace(value='') %}
+                {% for segment in current_path.split('/') %}
+                    {% set breadcrumb_path.value = (breadcrumb_path.value ~ '/' ~ segment).lstrip('/') %}
+                    <span aria-hidden="true">›</span>
+                    {% if loop.last %}
+                        <span aria-current="page">{{ segment }}</span>
+                    {% else %}
+                        <a href="{{ url_for('file_browser.file_browser_shared_file', root_name=root_name, token=token, relative_path=breadcrumb_path.value) }}">{{ segment }}</a>
+                    {% endif %}
+                {% endfor %}
+            {% endif %}
+        </nav>
+        <h1>{{ current_path.split('/')[-1] if current_path else shared_folder }}</h1>
+        <p class="subtitle">Shared folder · anyone with this link can browse and download its contents.</p>
+        <section class="file-card" aria-label="Shared folder contents">
+            <div class="card-heading">Files and folders</div>
+            {% if entries %}
+                <ul class="entry-list">
+                    {% if current_path %}
+                        <li>
+                            <span class="entry-icon" aria-hidden="true">↰</span>
+                            <a href="{{ url_for('file_browser.file_browser_shared_file', root_name=root_name, token=token, relative_path=parent_path) }}">Back to parent folder</a>
+                        </li>
+                    {% endif %}
+                    {% for entry in entries %}
+                        <li>
+                            <span class="entry-icon" aria-hidden="true">{{ "DIR" if entry.is_directory else "FILE" }}</span>
+                            <a href="{{ url_for('file_browser.file_browser_shared_file', root_name=root_name, token=token, relative_path=entry.path) }}">{{ entry.name }}</a>
+                            <span>{{ "Folder" if entry.is_directory else "File" }}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                {% if current_path %}
+                    <ul class="entry-list">
+                        <li>
+                            <span class="entry-icon" aria-hidden="true">↰</span>
+                            <a href="{{ url_for('file_browser.file_browser_shared_file', root_name=root_name, token=token, relative_path=parent_path) }}">Back to parent folder</a>
+                        </li>
+                    </ul>
+                {% endif %}
+                <p class="empty-state">This folder is empty.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>
