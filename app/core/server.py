@@ -13,7 +13,16 @@ from flask import Flask, request, send_from_directory
 from flask.wrappers import Response
 from werkzeug.exceptions import NotFound
 from app.core.logger import Logger
-from app.config import CACHE_DIR, MANIFEST_CATALOG, MANIFEST_MIGRATE, MANIFEST_TORRENTS, MANIFEST_WEB, STREAM_RESPONSE_TIMEOUT_SECONDS, USE_CACHE_UPTO
+from app.config import (
+    CACHE_DIR,
+    MANIFEST_CATALOG,
+    MANIFEST_MIGRATE,
+    MANIFEST_TORRENTS,
+    MANIFEST_WEB,
+    PROCESSING_STATUS_MAX_AGE_MINUTES,
+    STREAM_RESPONSE_TIMEOUT_SECONDS,
+    USE_CACHE_UPTO,
+)
 from app.core.caching import TmdbCache, WebCache, TorrentCache, processing_cache
 from app.core.multithreading import MultiThreading
 from app.core.proxy import respond_with, Proxy
@@ -89,7 +98,7 @@ def prefetch_next_episode(id: str):
         logger.error(f"Invalid ID for prefetching next episode: {id}")
         return
     
-    while processing_cache.get_status(id, 'web'): 
+    while processing_cache.get_status(id, 'web', PROCESSING_STATUS_MAX_AGE_MINUTES):
         logger.warning(f"Skipping prefetching next episode for {id} as it's already being processed...")
         return
 
@@ -124,12 +133,12 @@ def get_web_stream(type: str, id: str) -> Response:
     user_agent = request.headers.get('User-Agent')
 
     # Lock to prevent multiple simultaneous processing for the same ID
-    while processing_cache.get_status(id, 'web'):
+    while processing_cache.get_status(id, 'web', PROCESSING_STATUS_MAX_AGE_MINUTES):
         remaining = response_deadline - time.time()
         if remaining <= 0:
             break
         time.sleep(min(0.1, remaining))
-    if processing_cache.get_status(id, 'web'):
+    if processing_cache.get_status(id, 'web', PROCESSING_STATUS_MAX_AGE_MINUTES):
         logger.info(f"Web stream search still running for {id}; returning pending response.")
         return pending_stream_response(WEB_PENDING_MESSAGE)
 
@@ -159,7 +168,7 @@ def get_web_stream(type: str, id: str) -> Response:
             processing_cache.finish(id, 'web', bool(streams))
 
     with web_stream_start_lock:
-        if processing_cache.get_status(id, 'web'):
+        if processing_cache.get_status(id, 'web', PROCESSING_STATUS_MAX_AGE_MINUTES):
             logger.info(f"Web stream search already started for {id}; returning pending response.")
             return pending_stream_response(WEB_PENDING_MESSAGE)
         processing_cache.start(id, 'web')
@@ -194,7 +203,11 @@ def get_web_subtitles(type: str, id: str) -> Response:
     start_time = time.time()
     time.sleep(1)
     logger.info(f"Checking if processing is ongoing for {id}...")
-    while processing_cache.get_status(id, 'web') and start_time+120>time.time(): time.sleep(0.1)
+    while (
+        processing_cache.get_status(id, 'web', PROCESSING_STATUS_MAX_AGE_MINUTES)
+        and start_time + 120 > time.time()
+    ):
+        time.sleep(0.1)
 
     cache = web_cache.get(id, USE_CACHE_UPTO)
     if cache:
@@ -267,12 +280,12 @@ def get_torrent_stream(type: str, id: str) -> Response:
             return torrentio_module.get_series(id, thread_pool_torrent, True)
 
     time.sleep(1)
-    while processing_cache.get_status(id, 'torrent'):
+    while processing_cache.get_status(id, 'torrent', PROCESSING_STATUS_MAX_AGE_MINUTES):
         remaining = response_deadline - time.time()
         if remaining <= 0:
             break
         time.sleep(min(0.1, remaining))
-    if processing_cache.get_status(id, 'torrent'):
+    if processing_cache.get_status(id, 'torrent', PROCESSING_STATUS_MAX_AGE_MINUTES):
         logger.info(f"Torrent stream search still running for {id}; returning pending response.")
         return pending_stream_response(TORRENT_PENDING_MESSAGE)
         
@@ -285,7 +298,10 @@ def get_torrent_stream(type: str, id: str) -> Response:
         result = None
         try:
             web_wait_deadline = time.time() + 120
-            while processing_cache.get_status(id, 'web') and time.time() < web_wait_deadline:
+            while (
+                processing_cache.get_status(id, 'web', PROCESSING_STATUS_MAX_AGE_MINUTES)
+                and time.time() < web_wait_deadline
+            ):
                 time.sleep(0.1)
             result = calculate()
             if result:
@@ -298,7 +314,7 @@ def get_torrent_stream(type: str, id: str) -> Response:
             processing_cache.finish(id, 'torrent', bool(result))
 
     with torrent_stream_start_lock:
-        if processing_cache.get_status(id, 'torrent'):
+        if processing_cache.get_status(id, 'torrent', PROCESSING_STATUS_MAX_AGE_MINUTES):
             logger.info(f"Torrent stream search already started for {id}; returning pending response.")
             return pending_stream_response(TORRENT_PENDING_MESSAGE)
         processing_cache.start(id, 'torrent')

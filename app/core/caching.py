@@ -250,10 +250,22 @@ class ProcessingCache(Caching):
             cache[key] = entry
             # self._save_to_disk(self._get_cache_path(), cache)
 
-    def get_status(self, key: str, kind: str) -> bool:
-        entry = self._get_cache().get(key, {}).get(kind, {}).get('processing', False)
+    def get_status(self, key: str, kind: str, upto_mins: int = 0) -> bool:
+        cache_entry = self._get_cache().get(key, {})
+        entry = cache_entry.get(kind, {}).get('processing', False)
         if not entry:
             return False
+        if upto_mins > 0:
+            now = datetime.now(timezone.utc)
+            try:
+                ts_dt = datetime.fromisoformat(cache_entry['ts'])
+                if ts_dt.tzinfo is None:
+                    ts_dt = ts_dt.replace(tzinfo=timezone.utc)
+                if (now - ts_dt).total_seconds() / 60.0 > upto_mins:
+                    return False
+            except (KeyError, TypeError, ValueError) as error:
+                logger.error(f"Error getting processing status for key '{key}', error: \n{error}")
+                return False
         return copy.deepcopy(entry)
 
 

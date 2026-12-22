@@ -110,6 +110,7 @@ USE_CACHE_UPTO: int = 60*3 # in hours
 GENERIC_REQUEST_TIMEOUT = 15 # in seconds
 MIN_VIDEO_LENGTH_SECONDS = 60*5 # in seconds
 STREAM_RESPONSE_TIMEOUT_SECONDS = 50 # in seconds
+PROCESSING_STATUS_MAX_AGE_MINUTES = 2
 
 if __name__ == "__main__":
     from pprint import pprint
