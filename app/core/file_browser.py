@@ -11,12 +11,14 @@ import sqlite3
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from contextlib import closing
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from math import ceil, ldexp
 from pathlib import Path
+from stat import S_IFREG
 from threading import Lock
 from typing import TypeGuard, TypedDict, cast
 
@@ -37,6 +39,7 @@ from flask.wrappers import Response
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 from werkzeug.wrappers import Response as WerkzeugResponse
+from stream_zip import Method, ZIP_AUTO, stream_zip
 
 from app.config import (
     CACHE_DIR,
@@ -408,6 +411,31 @@ def _remove_file_browser_shares_for_deleted_paths(
         _store_root_passcode_data(FILE_BROWSER_ROOT / root_name, passcode_data)
 
 
+def _update_file_browser_shares_for_moved_paths(
+    root_name: str,
+    moved_paths: list[tuple[Path, Path]],
+) -> None:
+    with _file_browser_share_lock:
+        passcode_data = _get_root_passcode_data(root_name)
+        if passcode_data is None:
+            return
+
+        changed = False
+        for share in passcode_data["shares"]:
+            shared_path = Path(share["absolute_path"])
+            for old_path, new_path in moved_paths:
+                try:
+                    relative_shared_path = shared_path.relative_to(old_path)
+                except ValueError:
+                    continue
+                share["absolute_path"] = str(new_path / relative_shared_path)
+                changed = True
+                break
+
+        if changed:
+            _store_root_passcode_data(FILE_BROWSER_ROOT / root_name, passcode_data)
+
+
 def _verify_file_browser_passcode(
     passcode: str,
     root_passcode_hash: str | None = None,
@@ -683,6 +711,40 @@ def _collect_file_browser_download_files(selected_paths: list[Path]) -> list[Pat
         ):
             files.append(selected_path)
     return files
+
+
+def _list_file_browser_destination_directories(
+    root_path: Path,
+    root_name: str,
+) -> list[dict[str, str]]:
+    directories = [{"path": root_name, "label": root_name}]
+    for current_directory, directory_names, _ in os.walk(
+        root_path,
+        followlinks=False,
+    ):
+        current_path = Path(current_directory)
+        directory_names[:] = sorted(
+            name
+            for name in directory_names
+            if name not in {
+                FILE_BROWSER_PASSCODE_HASH_FILENAME,
+                FILE_BROWSER_UPLOAD_STAGING_DIRECTORY,
+            }
+            and not (current_path / name).is_symlink()
+        )
+        for name in directory_names:
+            relative_path = (current_path / name).relative_to(root_path).as_posix()
+            destination_path = f"{root_name}/{relative_path}"
+            directories.append({
+                "path": destination_path,
+                "label": destination_path.replace("/", " / "),
+            })
+
+    directories[1:] = sorted(
+        directories[1:],
+        key=lambda directory: directory["label"].casefold(),
+    )
+    return directories
 
 
 def _file_browser_upload_staging_root() -> Path:
@@ -1207,9 +1269,9 @@ def file_browser_maskable_icon() -> WerkzeugResponse:
     return response
 
 
-@file_browser_blueprint.route("/file-browser-download-manifests", methods=["POST"])
-def file_browser_download_manifest() -> Response:
-    relative_paths = request.form.getlist("paths")
+def _resolve_file_browser_download_selection(
+    relative_paths: list[str],
+) -> tuple[Path, list[tuple[Path, str]]]:
     if not relative_paths:
         abort(400)
 
@@ -1236,26 +1298,95 @@ def file_browser_download_manifest() -> Response:
             abort(400)
         selected_paths.append(target)
 
-    if root_name is None or root_path is None:
+    if root_name is None or root_path is None or selection_parent is None:
         abort(400)
     if _get_root_passcode_hash(root_name) is None:
         abort(404)
     if not _is_root_authorized(root_name):
         abort(403)
 
+    download_files = _collect_file_browser_download_files(selected_paths)
+    archive_paths: set[str] = set()
+    files: list[tuple[Path, str]] = []
+    for file_path in download_files:
+        archive_path = (
+            file_path.relative_to(selection_parent)
+            .as_posix()
+            .replace("\\", "_")
+        )
+        archive_parts = archive_path.split("/")
+        if (
+            not archive_path
+            or archive_path.startswith("/")
+            or re.match(r"[A-Za-z]:", archive_parts[0]) is not None
+            or any(part in {"", ".", ".."} for part in archive_parts)
+            or archive_path in archive_paths
+        ):
+            abort(400)
+        archive_paths.add(archive_path)
+        files.append((file_path, archive_path))
+
+    return root_path, files
+
+
+@file_browser_blueprint.route("/file-browser-download-manifests", methods=["POST"])
+def file_browser_download_manifest() -> Response:
+    root_path, files = _resolve_file_browser_download_selection(
+        request.form.getlist("paths")
+    )
     response = jsonify({
         "files": [
             {
                 "name": file_path.name,
+                "archive_path": archive_path,
                 "url": url_for(
                     ".browse_files",
                     relative_path=file_path.relative_to(root_path).as_posix(),
                 ),
             }
-            for file_path in _collect_file_browser_download_files(selected_paths)
+            for file_path, archive_path in files
         ],
     })
     response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _iter_file_browser_zip_chunks(file_path: Path) -> Iterator[bytes]:
+    with file_path.open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            yield chunk
+
+
+@file_browser_blueprint.route("/file-browser-download-zip", methods=["POST"])
+def file_browser_download_zip() -> Response:
+    _, files = _resolve_file_browser_download_selection(request.form.getlist("paths"))
+    if not files:
+        abort(400)
+
+    zip_entries: list[tuple[Path, str, os.stat_result]] = []
+    for file_path, archive_path in files:
+        if file_path.is_symlink() or not file_path.is_file():
+            abort(404)
+        zip_entries.append((file_path, archive_path, file_path.stat()))
+
+    def zip_members() -> Iterator[tuple[str, datetime, int, Method, Iterator[bytes]]]:
+        for file_path, archive_path, file_stat in zip_entries:
+            yield (
+                archive_path,
+                datetime.fromtimestamp(file_stat.st_mtime),
+                S_IFREG | 0o644,
+                ZIP_AUTO(file_stat.st_size, level=0),
+                _iter_file_browser_zip_chunks(file_path),
+            )
+
+    response = Response(
+        stream_zip(zip_members()),
+        mimetype="application/zip",
+    )
+    response.headers["Content-Disposition"] = 'attachment; filename="selected-files.zip"'
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    response.headers["X-Accel-Buffering"] = "no"
     return response
 
 
@@ -1799,6 +1930,133 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         if action == "lock_root":
             _lock_root(root_name)
             return flask_redirect(url_for(".browse_files", relative_path=root_name))
+        elif action == "move_entries":
+            selected_names = list(dict.fromkeys(request.form.getlist("entry_names")))
+            if not selected_names or any(
+                not _is_valid_entry_name(name) for name in selected_names
+            ):
+                abort(400)
+
+            selected_paths = [target / name for name in selected_names]
+            if any(
+                path.is_symlink() or not (path.is_file() or path.is_dir())
+                for path in selected_paths
+            ):
+                abort(404)
+
+            destination_relative = Path(request.form.get("destination_path", ""))
+            if (
+                destination_relative.is_absolute()
+                or not destination_relative.parts
+                or ".." in destination_relative.parts
+                or destination_relative.parts[0] != root_name
+            ):
+                abort(400)
+
+            destination_root, destination = _resolve_file_browser_path(
+                destination_relative.as_posix()
+            )
+            relative_destination = destination.relative_to(destination_root)
+            if (
+                not destination.is_dir()
+                or not relative_destination.parts
+                or relative_destination.parts[0] != root_name
+                or FILE_BROWSER_PASSCODE_HASH_FILENAME in relative_destination.parts
+                or FILE_BROWSER_UPLOAD_STAGING_DIRECTORY in relative_destination.parts
+            ):
+                abort(404)
+
+            requested_destination = destination_root
+            for path_part in destination_relative.parts:
+                requested_destination = requested_destination / path_part
+                if requested_destination.is_symlink():
+                    abort(404)
+
+            create_new_folder = request.form.get("create_new_folder") == "true"
+            move_destination = destination
+            if create_new_folder:
+                new_folder_name = request.form.get("new_folder_name", "").strip()
+                if not _is_valid_folder_name(new_folder_name):
+                    error = "Enter a valid new folder name."
+                    status = 400
+                else:
+                    move_destination = destination / new_folder_name
+                    if move_destination.exists() or move_destination.is_symlink():
+                        error = "A folder or file with that name already exists."
+                        status = 409
+            elif destination == target:
+                error = "Choose a destination other than the current folder."
+                status = 400
+
+            if error is None and any(
+                move_destination == selected_path
+                or selected_path in move_destination.parents
+                for selected_path in selected_paths
+                if selected_path.is_dir()
+            ):
+                error = "A folder cannot be moved into itself or one of its subfolders."
+                status = 400
+
+            destination_paths = [
+                move_destination / selected_path.name
+                for selected_path in selected_paths
+            ]
+            if error is None and any(
+                destination_path.exists() or destination_path.is_symlink()
+                for destination_path in destination_paths
+            ):
+                error = "An item with that name already exists in the destination."
+                status = 409
+
+            if error is None:
+                created_destination = False
+                moved_paths: list[tuple[Path, Path]] = []
+                try:
+                    if create_new_folder:
+                        move_destination.mkdir()
+                        created_destination = True
+                    for source_path, destination_path in zip(
+                        selected_paths,
+                        destination_paths,
+                    ):
+                        source_path.rename(destination_path)
+                        moved_paths.append((source_path, destination_path))
+                    _update_file_browser_shares_for_moved_paths(
+                        root_name,
+                        moved_paths,
+                    )
+                except (OSError, RuntimeError) as exception:
+                    logger.error(f"Could not move file-browser items: {exception}")
+                    rollback_failed = False
+                    for source_path, destination_path in reversed(moved_paths):
+                        try:
+                            destination_path.rename(source_path)
+                        except OSError as rollback_error:
+                            rollback_failed = True
+                            logger.error(
+                                "Could not roll back a file-browser move from "
+                                f"{destination_path} to {source_path}: {rollback_error}"
+                            )
+                    if created_destination:
+                        try:
+                            move_destination.rmdir()
+                        except OSError as cleanup_error:
+                            rollback_failed = True
+                            logger.error(
+                                f"Could not remove the empty move destination "
+                                f"{move_destination}: {cleanup_error}"
+                            )
+                    error = (
+                        "The move failed and could not be fully rolled back. "
+                        "Refresh the folder and verify item locations."
+                        if rollback_failed
+                        else "The selected items could not be moved."
+                    )
+                    status = 409
+                else:
+                    return flask_redirect(
+                        url_for(".browse_files", relative_path=current_path)
+                    )
         elif action == "delete_entries":
             selected_names = list(dict.fromkeys(request.form.getlist("entry_names")))
             if not selected_names or any(
@@ -2031,6 +2289,10 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         root_is_protected=not _is_root_unprotected(root_passcode_hash),
         storage_used_bytes=storage_used_bytes,
         storage_limit_bytes=storage_limit_bytes,
+        move_destinations=_list_file_browser_destination_directories(
+            root_path,
+            root_name,
+        ),
     ), status
 
 

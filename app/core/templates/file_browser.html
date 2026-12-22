@@ -1674,7 +1674,6 @@
                     <button id="cancel-active-upload" class="entry-action danger" type="button" hidden>Cancel upload</button>
                 </div>
                 <div class="download-status-actions">
-                    <button id="start-individual-downloads" class="entry-action" type="button" hidden></button>
                     <button id="cancel-individual-downloads" class="entry-action" type="button" hidden>Cancel</button>
                 </div>
 
@@ -1706,6 +1705,7 @@
                                     type="button"
                                     data-manifest-url="{{ url_for('file_browser.file_browser_download_manifest') }}"
                                 >Download</button>
+                                <button id="move-selected" class="entry-action" type="button">Move</button>
                                 <button id="delete-selected" class="entry-action danger" type="button">Delete</button>
                             </div>
                         </div>
@@ -1732,6 +1732,7 @@
                                                 type="checkbox"
                                                 value="{{ entry.path }}"
                                                 data-entry-name="{{ entry.name }}"
+                                                data-entry-is-directory="{{ 'true' if entry.is_directory else 'false' }}"
                                                 aria-label="Select {{ entry.name }}"
                                             >
                                         </td>
@@ -1892,6 +1893,30 @@
                     <input type="hidden" name="action" value="delete_entries">
                     <div id="bulk-delete-inputs"></div>
                 </form>
+
+                <dialog id="move-dialog" class="rename-dialog">
+                    <form id="move-form" class="rename-form" method="post">
+                        <input type="hidden" name="action" value="move_entries">
+                        <div id="move-entry-inputs"></div>
+                        <h2>Move selected items</h2>
+                        <p id="move-summary" class="page-subtitle"></p>
+                        <label for="move-destination">Destination folder</label>
+                        <select id="move-destination" name="destination_path" required></select>
+                        <p id="move-destination-status" class="field-help" role="status" aria-live="polite"></p>
+                        <label class="share-never-expiry">
+                            <input id="move-create-folder" type="checkbox" name="create_new_folder" value="true">
+                            Create a new folder
+                        </label>
+                        <label id="move-new-folder-field" for="move-new-folder" hidden>
+                            New folder name
+                            <input id="move-new-folder" name="new_folder_name" maxlength="100" autocomplete="off" disabled>
+                        </label>
+                        <div class="rename-form-actions">
+                            <button id="cancel-move" class="secondary-button" type="button">Cancel</button>
+                            <button id="move-submit" class="upload-button" type="submit">Move</button>
+                        </div>
+                    </form>
+                </dialog>
 
                 <dialog id="upload-dialog" class="rename-dialog">
                     <form
@@ -2192,6 +2217,7 @@
             cancelRootAction.addEventListener("click", () => rootActionDialog.close());
         </script>
     {% elif view_mode == 'browser' %}
+        <script src="{{ url_for('static', filename='zip-core.min.js') }}"></script>
         <script>
             {% if root_is_protected %}
                 const rootSessionStatusUrl = {{ url_for("file_browser.file_browser_root_session_status", root_name=current_root)|tojson }};
@@ -2245,13 +2271,15 @@
             const uploadSubmit = document.getElementById("upload-submit");
             const uploadSessionUrl = {{ url_for("file_browser.create_file_browser_upload_session")|tojson }};
             const currentDirectoryPath = {{ current_path|tojson }};
+            const currentRootName = {{ current_root|default("")|tojson }};
+            const moveDestinations = {{ move_destinations|default([])|tojson }};
             const currentDirectoryUrl = {{ url_for("file_browser.browse_files", relative_path=current_path)|tojson }};
+            const streamedZipDownloadUrl = {{ url_for("file_browser.file_browser_download_zip")|tojson }};
             const openUpload = document.getElementById("open-upload");
             const uploadDialogElement = document.getElementById("upload-dialog");
             const directoryDownloadStatus = document.getElementById("directory-download-status");
             const directoryDownloadNotification = document.getElementById("directory-download-notification");
             const cancelActiveUpload = document.getElementById("cancel-active-upload");
-            const startIndividualDownloads = document.getElementById("start-individual-downloads");
             const cancelIndividualDownloads = document.getElementById("cancel-individual-downloads");
             const batchDownloadButtons = Array.from(
                 document.querySelectorAll(".batch-download-button")
@@ -2264,9 +2292,21 @@
             const backToParent = document.getElementById("back-to-parent");
             const selectionCount = document.getElementById("selection-count");
             const downloadSelected = document.getElementById("download-selected");
+            const moveSelected = document.getElementById("move-selected");
             const deleteSelected = document.getElementById("delete-selected");
             const bulkDeleteForm = document.getElementById("bulk-delete-form");
             const bulkDeleteInputs = document.getElementById("bulk-delete-inputs");
+            const moveDialog = document.getElementById("move-dialog");
+            const moveForm = document.getElementById("move-form");
+            const moveEntryInputs = document.getElementById("move-entry-inputs");
+            const moveSummary = document.getElementById("move-summary");
+            const moveDestination = document.getElementById("move-destination");
+            const moveDestinationStatus = document.getElementById("move-destination-status");
+            const moveCreateFolder = document.getElementById("move-create-folder");
+            const moveNewFolderField = document.getElementById("move-new-folder-field");
+            const moveNewFolder = document.getElementById("move-new-folder");
+            const moveSubmit = document.getElementById("move-submit");
+            const cancelMove = document.getElementById("cancel-move");
             let activeDirectoryDownload = false;
             let uploadInProgress = false;
             let uploadCancelled = false;
@@ -2274,13 +2314,12 @@
             let droppedFileDirectories = null;
             let droppedDirectoryPaths = [];
             let preparingDroppedItems = false;
-            let pendingIndividualDownloads = null;
-            let pendingDownloadDescription = "";
+            let activeZipDownloadController = null;
             let directoryDownloadStatusTimeout;
             let fileDragDepth = 0;
 
             window.addEventListener("beforeunload", (event) => {
-                if (!uploadInProgress) {
+                if (!uploadInProgress && !activeZipDownloadController) {
                     return;
                 }
                 event.preventDefault();
@@ -2795,10 +2834,10 @@
 
             function resetBatchDownloadControls() {
                 activeDirectoryDownload = false;
-                pendingIndividualDownloads = null;
-                pendingDownloadDescription = "";
-                startIndividualDownloads.hidden = true;
+                activeZipDownloadController = null;
                 cancelIndividualDownloads.hidden = true;
+                cancelIndividualDownloads.disabled = false;
+                cancelIndividualDownloads.textContent = "Cancel";
                 batchDownloadButtons.forEach((button) => {
                     button.disabled = false;
                     if (button.id === "download-selected") {
@@ -2807,15 +2846,51 @@
                 });
             }
 
-            async function prepareIndividualDownloads(button, paths, description) {
+            function canCreateClientZip() {
+                return Boolean(
+                    window.isSecureContext
+                    && typeof window.showSaveFilePicker === "function"
+                    && typeof ReadableStream !== "undefined"
+                    && typeof WritableStream !== "undefined"
+                    && typeof window.zip?.ZipWriter === "function"
+                );
+            }
+
+            function requestClientZipFileHandle() {
+                try {
+                    return window.showSaveFilePicker({
+                        suggestedName: "selected-files.zip",
+                        types: [{
+                            description: "ZIP archive",
+                            accept: { "application/zip": [".zip"] },
+                        }],
+                    }).then(
+                        (fileHandle) => ({ fileHandle }),
+                        (error) => ({ error })
+                    );
+                } catch (error) {
+                    return Promise.resolve({ error });
+                }
+            }
+
+            async function prepareIndividualDownloads(
+                button,
+                paths,
+                description,
+                fileHandlePromise = null,
+                forceZip = false
+            ) {
                 if (activeDirectoryDownload) {
                     return;
                 }
 
                 activeDirectoryDownload = true;
+                const controller = new AbortController();
+                activeZipDownloadController = controller;
                 batchDownloadButtons.forEach((downloadButton) => {
                     downloadButton.disabled = true;
                 });
+                cancelIndividualDownloads.hidden = false;
                 if (button.id === "download-selected") {
                     button.textContent = "Preparing…";
                 }
@@ -2830,6 +2905,7 @@
                             "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
                         },
                         body: formData,
+                        signal: controller.signal,
                     });
                     if (!response.ok) {
                         throw new Error("Could not prepare the selected downloads.");
@@ -2839,47 +2915,182 @@
                         throw new Error("No files were found to download.");
                     }
                     if (manifest.files.some((file) => (
-                        !file || typeof file.url !== "string" || typeof file.name !== "string"
+                        !file
+                        || typeof file.url !== "string"
+                        || typeof file.name !== "string"
+                        || typeof file.archive_path !== "string"
                     ))) {
                         throw new Error("The download list was invalid.");
                     }
-                    pendingIndividualDownloads = manifest.files;
-                    pendingDownloadDescription = description;
-                    startIndividualDownloads.textContent =
-                        `Start ${manifest.files.length} download${manifest.files.length === 1 ? "" : "s"}`;
-                    startIndividualDownloads.hidden = false;
-                    cancelIndividualDownloads.hidden = false;
-                    updateDirectoryDownloadStatus(
-                        `Found ${manifest.files.length} file${manifest.files.length === 1 ? "" : "s"} ` +
-                        `in ${description}. Downloads are separate; folder structure is not preserved. ` +
-                        "Your browser may ask permission for multiple downloads."
-                    );
+                    if (fileHandlePromise) {
+                        await saveDownloadsAsZip(
+                            manifest.files,
+                            description,
+                            fileHandlePromise,
+                            controller,
+                            paths
+                        );
+                    } else if (forceZip || manifest.files.length > 1) {
+                        submitServerStreamedZip(paths, description);
+                    } else {
+                        startIndividualFileDownloads(manifest.files, description);
+                    }
                 } catch (error) {
-                    const message = error instanceof Error
-                        ? error.message
-                        : "The downloads could not be prepared.";
-                    updateDirectoryDownloadStatus(message, 7000);
+                    const canceled = (
+                        controller.signal.aborted
+                        || (error instanceof DOMException && error.name === "AbortError")
+                    );
+                    updateDirectoryDownloadStatus(
+                        canceled
+                            ? "Download canceled."
+                            : error instanceof Error
+                                ? error.message
+                                : "The downloads could not be prepared.",
+                        7000
+                    );
                     resetBatchDownloadControls();
                 }
             }
 
             document.querySelectorAll(".directory-download-button").forEach((button) => {
                 button.addEventListener("click", () => {
+                    const fileHandlePromise = canCreateClientZip()
+                        ? requestClientZipFileHandle()
+                        : null;
                     prepareIndividualDownloads(
                         button,
                         [button.dataset.entryPath],
-                        `“${button.dataset.entryName}”`
+                        `“${button.dataset.entryName}”`,
+                        fileHandlePromise,
+                        true
                     );
                 });
             });
 
-            startIndividualDownloads.addEventListener("click", () => {
-                if (!pendingIndividualDownloads || !activeDirectoryDownload) {
-                    return;
-                }
+            async function saveDownloadsAsZip(
+                files,
+                description,
+                fileHandlePromise,
+                controller,
+                fallbackPaths
+            ) {
+                cancelIndividualDownloads.textContent = "Cancel ZIP";
+                let fileWritable = null;
+                const archivePaths = new Set();
 
-                const files = pendingIndividualDownloads;
-                const description = pendingDownloadDescription;
+                try {
+                    const { fileHandle, error: pickerError } = await fileHandlePromise;
+                    if (pickerError) {
+                        throw pickerError;
+                    }
+                    fileWritable = await fileHandle.createWritable();
+                    const zipWriter = new window.zip.ZipWriter(fileWritable, {
+                        zip64: true,
+                        bufferedWrite: false,
+                        useWebWorkers: false,
+                    });
+
+                    for (let index = 0; index < files.length; index += 1) {
+                        if (controller.signal.aborted) {
+                            throw new DOMException("The ZIP operation was canceled.", "AbortError");
+                        }
+                        const file = files[index];
+                        const archivePath = file.archive_path
+                            .split("/")
+                            .map((part) => part.replace(/\\/g, "_"))
+                            .join("/");
+                        const pathParts = archivePath.split("/");
+                        if (
+                            !archivePath
+                            || archivePath.startsWith("/")
+                            || /^[a-zA-Z]:/.test(archivePath)
+                            || pathParts.some((part) => !part || part === "." || part === "..")
+                            || archivePaths.has(archivePath)
+                        ) {
+                            throw new Error("The ZIP file list contains an invalid or duplicate path.");
+                        }
+                        archivePaths.add(archivePath);
+
+                        const fileUrl = new URL(file.url, window.location.href);
+                        if (fileUrl.origin !== window.location.origin) {
+                            throw new Error("The download list contains an external URL.");
+                        }
+                        updateDirectoryDownloadStatus(
+                            `Downloading ${index + 1} of ${files.length}: ${file.name}`
+                        );
+                        const response = await fetch(fileUrl, {
+                            credentials: "same-origin",
+                            cache: "no-store",
+                            signal: controller.signal,
+                        });
+                        if (!response.ok) {
+                            throw new Error(`Could not download ${file.name} (HTTP ${response.status}).`);
+                        }
+                        if (!response.body) {
+                            throw new Error(`Streaming is unavailable for ${file.name}.`);
+                        }
+
+                        await zipWriter.add(archivePath, response.body, {
+                            compressionMethod: 0,
+                            zip64: true,
+                            signal: controller.signal,
+                            useWebWorkers: false,
+                            onprogress: (progress, total) => {
+                                if (Number.isFinite(progress) && Number.isFinite(total) && total > 0) {
+                                    updateDirectoryDownloadStatus(
+                                        `Adding ${file.name} (${index + 1} of ${files.length}): ` +
+                                        `${formatUploadSize(progress)} of ${formatUploadSize(total)}`
+                                    );
+                                }
+                            },
+                        });
+                    }
+
+                    await zipWriter.close();
+                    resetBatchDownloadControls();
+                    updateDirectoryDownloadStatus(
+                        `Saved ${files.length} files as a ZIP for ${description}.`,
+                        8000
+                    );
+                } catch (error) {
+                    const canceled = (
+                        controller.signal.aborted
+                        || (error instanceof DOMException && error.name === "AbortError")
+                    );
+                    const useServerFallback = (
+                        !canceled
+                        && error instanceof DOMException
+                        && ["NotAllowedError", "SecurityError"].includes(error.name)
+                        && fallbackPaths.length > 0
+                    );
+                    controller.abort();
+                    if (fileWritable) {
+                        try {
+                            await fileWritable.abort();
+                        } catch (abortError) {
+                            console.error("Could not discard the incomplete ZIP file.", abortError);
+                        }
+                    }
+                    resetBatchDownloadControls();
+                    if (useServerFallback) {
+                        updateDirectoryDownloadStatus(
+                            "Browser file access is unavailable. Downloading a streamed ZIP instead."
+                        );
+                        submitServerStreamedZip(fallbackPaths, description);
+                        return;
+                    }
+                    updateDirectoryDownloadStatus(
+                        canceled
+                            ? "ZIP creation canceled; the incomplete file was discarded."
+                            : error instanceof Error
+                                ? error.message
+                                : "Could not create the ZIP file.",
+                        8000
+                    );
+                }
+            }
+
+            function startIndividualFileDownloads(files, description) {
                 files.forEach((file) => {
                     const downloadLink = document.createElement("a");
                     downloadLink.href = file.url;
@@ -2891,13 +3102,41 @@
                 });
                 resetBatchDownloadControls();
                 updateDirectoryDownloadStatus(
-                    `Requested ${files.length} individual download${files.length === 1 ? "" : "s"} ` +
-                    `for ${description}. Allow multiple downloads if your browser prompts.`,
+                    `Started ${files.length} download${files.length === 1 ? "" : "s"} for ${description}.`,
                     8000
                 );
-            });
+            }
+
+            function submitServerStreamedZip(paths, description) {
+                const form = document.createElement("form");
+                form.method = "post";
+                form.action = streamedZipDownloadUrl;
+                form.hidden = true;
+                paths.forEach((path) => {
+                    const input = document.createElement("input");
+                    input.type = "hidden";
+                    input.name = "paths";
+                    input.value = path;
+                    form.append(input);
+                });
+                document.body.append(form);
+                form.submit();
+                form.remove();
+                resetBatchDownloadControls();
+                updateDirectoryDownloadStatus(
+                    `Downloading a streamed ZIP for ${description}; the server does not store an archive.`,
+                    8000
+                );
+            }
 
             cancelIndividualDownloads.addEventListener("click", () => {
+                if (activeZipDownloadController) {
+                    activeZipDownloadController.abort();
+                    cancelIndividualDownloads.disabled = true;
+                    cancelIndividualDownloads.textContent = "Cancelling…";
+                    updateDirectoryDownloadStatus("Cancelling ZIP creation…");
+                    return;
+                }
                 resetBatchDownloadControls();
                 updateDirectoryDownloadStatus("Download request canceled.", 5000);
             });
@@ -2929,16 +3168,127 @@
             });
             updateItemSelection();
 
+            function updateMoveDestinationOptions(selectedItems) {
+                const currentDestinationPath = [
+                    currentRootName,
+                    currentDirectoryPath,
+                ].filter(Boolean).join("/");
+                const selectedDirectoryPaths = selectedItems
+                    .filter((checkbox) => checkbox.dataset.entryIsDirectory === "true")
+                    .map((checkbox) => (
+                        `${currentDestinationPath}/${checkbox.dataset.entryName}`
+                    ));
+                const availableDestinations = moveDestinations.filter((destination) => {
+                    if (
+                        !moveCreateFolder.checked
+                        && destination.path === currentDestinationPath
+                    ) {
+                        return false;
+                    }
+                    return !selectedDirectoryPaths.some((selectedPath) => (
+                        destination.path === selectedPath
+                        || destination.path.startsWith(`${selectedPath}/`)
+                    ));
+                });
+                moveDestination.replaceChildren();
+                availableDestinations.forEach((destination) => {
+                    const option = document.createElement("option");
+                    option.value = destination.path;
+                    option.textContent = destination.label;
+                    moveDestination.append(option);
+                });
+                moveDestination.disabled = availableDestinations.length === 0;
+                moveSubmit.disabled = availableDestinations.length === 0;
+                moveDestinationStatus.textContent = availableDestinations.length
+                    ? ""
+                    : "No available destination. Create a new folder to move these items.";
+            }
+
+            function updateMoveNewFolderField() {
+                moveNewFolderField.hidden = !moveCreateFolder.checked;
+                moveNewFolder.disabled = !moveCreateFolder.checked;
+                moveNewFolder.required = moveCreateFolder.checked;
+                if (!moveCreateFolder.checked) {
+                    moveNewFolder.value = "";
+                }
+                const selectedItems = itemSelectionCheckboxes.filter(
+                    (checkbox) => checkbox.checked
+                );
+                updateMoveDestinationOptions(selectedItems);
+            }
+
+            moveCreateFolder.addEventListener("change", updateMoveNewFolderField);
+            moveSelected.addEventListener("click", () => {
+                const selectedItems = itemSelectionCheckboxes.filter(
+                    (checkbox) => checkbox.checked
+                );
+                if (!selectedItems.length) {
+                    return;
+                }
+                moveSummary.textContent = (
+                    `Move ${selectedItems.length} selected item` +
+                    `${selectedItems.length === 1 ? "" : "s"} to a folder.`
+                );
+                moveEntryInputs.replaceChildren();
+                updateMoveDestinationOptions(selectedItems);
+                moveCreateFolder.checked = false;
+                updateMoveNewFolderField();
+                moveDialog.showModal();
+            });
+            cancelMove.addEventListener("click", () => moveDialog.close());
+            moveForm.addEventListener("submit", (event) => {
+                const selectedItems = itemSelectionCheckboxes.filter(
+                    (checkbox) => checkbox.checked
+                );
+                if (!selectedItems.length || !moveDestination.value) {
+                    event.preventDefault();
+                    return;
+                }
+                moveEntryInputs.replaceChildren();
+                selectedItems.forEach((checkbox) => {
+                    const input = document.createElement("input");
+                    input.type = "hidden";
+                    input.name = "entry_names";
+                    input.value = checkbox.dataset.entryName;
+                    moveEntryInputs.append(input);
+                });
+            });
+
             downloadSelected.addEventListener("click", () => {
                 const selectedItems = itemSelectionCheckboxes.filter((checkbox) => checkbox.checked);
                 if (!selectedItems.length) {
                     return;
                 }
                 const count = selectedItems.length;
+                if (
+                    count === 1
+                    && selectedItems[0].dataset.entryIsDirectory !== "true"
+                ) {
+                    const downloadLink = selectedItems[0]
+                        .closest("tr")
+                        ?.querySelector(".actions-cell a");
+                    if (downloadLink) {
+                        downloadLink.click();
+                        return;
+                    }
+                }
+                const requiresZip = (
+                    count > 1
+                    || selectedItems.some((checkbox) => (
+                        checkbox.dataset.entryIsDirectory === "true"
+                    ))
+                );
+                const fileHandlePromise = (
+                    requiresZip && canCreateClientZip()
+                        ? requestClientZipFileHandle()
+                        : null
+                );
                 prepareIndividualDownloads(
                     downloadSelected,
                     selectedItems.map((checkbox) => checkbox.value),
-                    `${count} selected item${count === 1 ? "" : "s"}`
+                    `${count} selected item${count === 1 ? "" : "s"}`,
+                    fileHandlePromise,
+                    requiresZip
                 );
             });
 
