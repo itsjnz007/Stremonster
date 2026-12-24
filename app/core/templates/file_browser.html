@@ -44,7 +44,19 @@
                 console.error("Could not read the saved file browser theme.", error);
             }
 
+            const fileViewKey = "stremonster-file-browser-view";
+            let fileView = "list";
+            try {
+                const savedFileView = window.localStorage.getItem(fileViewKey);
+                fileView = savedFileView === "grid" || savedFileView === "large-list"
+                    ? savedFileView
+                    : "list";
+            } catch (error) {
+                console.error("Could not read the saved file browser view.", error);
+            }
+
             document.documentElement.dataset.theme = theme;
+            document.documentElement.dataset.fileView = fileView;
             document.querySelector('meta[name="theme-color"]').content =
                 theme === "dark" ? "#17191c" : "#f8fafd";
             document.querySelector('meta[name="color-scheme"]').content = theme;
@@ -700,6 +712,13 @@
             background: #e8f0fe;
         }
 
+        html[data-file-view="grid"] #file-view-grid,
+        html[data-file-view="large-list"] #file-view-large-list,
+        html[data-file-view="list"] #file-view-list {
+            color: #174ea6;
+            background: #e8f0fe;
+        }
+
         .selection-actions[hidden] { display: none; }
 
         .selection-count {
@@ -751,22 +770,58 @@
         .file-table tbody tr:last-child td { border-bottom: 0; }
         .file-table tbody tr:hover { background: #f8fafd; }
 
-        .file-table.is-grid-view {
+        html[data-file-view="grid"] .file-table {
             display: block;
             min-width: 0;
             border-collapse: separate;
         }
 
-        .file-table.is-grid-view thead { display: none; }
+        html[data-file-view="grid"] .file-table thead {
+            display: block;
+            height: 46px;
+            padding: 0;
+            border-bottom: 1px solid #e8eaed;
+        }
 
-        .file-table.is-grid-view tbody {
+        html[data-file-view="grid"] .file-table thead tr {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            height: 45px;
+            padding: 0 22px;
+        }
+
+        html[data-file-view="grid"] .file-table thead th {
+            display: none;
+            height: 45px;
+            min-width: 0;
+            padding: 0;
+            border: 0;
+            color: #5f6368;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        html[data-file-view="grid"] .file-table thead th.selection-cell {
+            display: flex;
+            width: auto;
+            flex: 1 1 auto;
+            align-items: center;
+            gap: 8px;
+            text-align: left;
+        }
+
+        .grid-select-all-label { display: none; }
+        html[data-file-view="grid"] .file-table .grid-select-all-label { display: inline; }
+
+        html[data-file-view="grid"] .file-table tbody {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
             gap: 14px;
             padding: 16px;
         }
 
-        .file-table.is-grid-view tbody tr {
+        html[data-file-view="grid"] .file-table tbody tr {
             position: relative;
             display: flex;
             min-width: 0;
@@ -777,20 +832,51 @@
             background: #fff;
         }
 
-        .file-table.is-grid-view tbody tr:hover {
+        html[data-file-view="grid"] .file-table tbody tr:hover {
             border-color: #c5d2e3;
             background: #f8fafd;
             box-shadow: 0 2px 8px #20212414;
         }
 
-        .file-table.is-grid-view tbody td {
+        html[data-file-view="grid"] .file-table tbody tr.empty-state-row {
+            grid-column: 1 / -1;
+            display: block;
+            margin: -16px;
+            overflow: visible;
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+            box-shadow: none;
+        }
+
+        html[data-file-view="grid"] .file-table tbody tr.empty-state-row:hover {
+            border-color: transparent;
+            background: transparent;
+            box-shadow: none;
+        }
+
+        html[data-file-view="grid"] .file-table tbody tr.empty-state-row td {
+            display: block;
+            width: 100%;
+            height: auto;
+            padding: 8px 18px;
+            border: 0;
+        }
+
+        html[data-file-view="grid"] .file-table tbody tr.empty-state-row .empty-state {
+            display: block;
+            width: 100%;
+            text-align: center;
+        }
+
+        html[data-file-view="grid"] .file-table tbody td {
             width: 100%;
             height: auto;
             padding: 8px 12px;
             border: 0;
         }
 
-        .file-table.is-grid-view tbody td.selection-cell {
+        html[data-file-view="grid"] .file-table tbody td.selection-cell {
             position: absolute;
             z-index: 3;
             top: 10px;
@@ -799,41 +885,41 @@
             padding: 0;
         }
 
-        .file-table.is-grid-view tbody td:nth-child(2) {
+        html[data-file-view="grid"] .file-table tbody td:nth-child(2) {
             order: 1;
             padding: 0;
         }
 
-        .file-table.is-grid-view tbody td:nth-child(3) { display: none; }
+        html[data-file-view="grid"] .file-table tbody td:nth-child(3) { display: none; }
 
-        .file-table.is-grid-view tbody td:nth-child(4) {
+        html[data-file-view="grid"] .file-table tbody td:nth-child(4) {
             order: 2;
             padding-top: 2px;
             color: #5f6368;
             font-size: 12px;
         }
 
-        .file-table.is-grid-view tbody td:nth-child(5) {
+        html[data-file-view="grid"] .file-table tbody td:nth-child(5) {
             order: 3;
             padding-top: 4px;
         }
 
-        .file-table.is-grid-view .file-name {
+        html[data-file-view="grid"] .file-table .file-name {
             align-items: stretch;
             flex-direction: column;
             gap: 0;
         }
 
-        .file-table.is-grid-view .file-icon:not(.folder) { display: none; }
+        html[data-file-view="grid"] .file-table .file-icon:not(.folder) { display: none; }
 
-        .file-table.is-grid-view .file-icon.folder {
+        html[data-file-view="grid"] .file-table .file-icon.folder {
             width: 100%;
             height: 130px;
             flex: 0 0 130px;
             border-radius: 0;
         }
 
-        .file-table.is-grid-view .file-icon.folder svg {
+        html[data-file-view="grid"] .file-table .file-icon.folder svg {
             width: 56px;
             height: 56px;
         }
@@ -850,7 +936,7 @@
             color: #5f6368;
         }
 
-        .file-table.is-grid-view .file-thumbnail { display: grid; }
+        html[data-file-view="grid"] .file-table .file-thumbnail { display: grid; }
 
         .file-thumbnail-label {
             position: absolute;
@@ -902,7 +988,7 @@
             object-fit: cover;
         }
 
-        .file-table.is-grid-view .file-name > a.file-thumbnail-link {
+        html[data-file-view="grid"] .file-table .file-name > a.file-thumbnail-link {
             display: block;
             min-width: 0;
             overflow: hidden;
@@ -911,22 +997,22 @@
             white-space: normal;
         }
 
-        .file-table.is-grid-view .file-name > a:not(.file-thumbnail-link) {
+        html[data-file-view="grid"] .file-table .file-name > a:not(.file-thumbnail-link) {
             padding: 10px 12px 4px;
             overflow-wrap: anywhere;
             white-space: normal;
         }
 
-        .file-table.is-grid-view .entry-actions {
+        html[data-file-view="grid"] .file-table .entry-actions {
             flex-wrap: wrap;
         }
 
-        .file-table.is-large-list-view tbody td { height: 82px; }
+        html[data-file-view="large-list"] .file-table tbody td { height: 82px; }
 
-        .file-table.is-large-list-view .file-name { gap: 12px; }
-        .file-table.is-large-list-view .file-icon:not(.folder) { display: none; }
+        html[data-file-view="large-list"] .file-table .file-name { gap: 12px; }
+        html[data-file-view="large-list"] .file-table .file-icon:not(.folder) { display: none; }
 
-        .file-table.is-large-list-view .file-icon.folder {
+        html[data-file-view="large-list"] .file-table .file-icon.folder {
             width: 104px;
             height: 66px;
             flex: 0 0 104px;
@@ -934,12 +1020,12 @@
             border-radius: 8px;
         }
 
-        .file-table.is-large-list-view .file-icon.folder svg {
+        html[data-file-view="large-list"] .file-table .file-icon.folder svg {
             width: 32px;
             height: 32px;
         }
 
-        .file-table.is-large-list-view .file-name > a.file-thumbnail-link {
+        html[data-file-view="large-list"] .file-table .file-name > a.file-thumbnail-link {
             display: block;
             width: 104px;
             height: 66px;
@@ -950,7 +1036,7 @@
             white-space: normal;
         }
 
-        .file-table.is-large-list-view .file-thumbnail {
+        html[data-file-view="large-list"] .file-table .file-thumbnail {
             display: grid;
             height: 100%;
             aspect-ratio: auto;
@@ -1231,8 +1317,8 @@
             line-height: 1.2;
         }
 
-        .file-table.is-grid-view .file-type-label,
-        .file-table.is-large-list-view .file-type-label { display: none; }
+        html[data-file-view="grid"] .file-table .file-type-label,
+        html[data-file-view="large-list"] .file-table .file-type-label { display: none; }
 
         .shared-link-indicator {
             display: inline-grid;
@@ -1363,6 +1449,9 @@
             .root-list-actions { margin-left: auto; }
             .root-grid { grid-template-columns: 1fr; }
             .card-heading { flex-wrap: wrap; gap: 8px; padding: 8px 14px; }
+            html[data-file-view="grid"] .file-table thead tr { padding-right: 14px; padding-left: 14px; }
+            html[data-file-view="grid"] .file-table tbody tr.empty-state-row { margin: -12px; }
+            html[data-file-view="grid"] .file-table tbody tr.empty-state-row td { padding: 8px 10px; }
             .card-heading-actions, .selection-actions { flex-wrap: wrap; gap: 6px; }
             .selection-count { display: none; }
             .entry-action { padding: 0 8px; }
@@ -1395,16 +1484,16 @@
                 flex-wrap: nowrap;
             }
             .hide-small { display: none; }
-            .file-table.is-grid-view tbody { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; padding: 12px; }
-            .file-table.is-grid-view tbody td { padding-right: 10px; padding-left: 10px; }
-            .file-table.is-grid-view tbody td.selection-cell { padding: 0; }
-            .file-table.is-grid-view .file-name > a:not(.file-thumbnail-link) { padding-right: 10px; padding-left: 10px; }
-            .file-table.is-large-list-view .file-name > a.file-thumbnail-link {
+            html[data-file-view="grid"] .file-table tbody { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; padding: 12px; }
+            html[data-file-view="grid"] .file-table tbody td { padding-right: 10px; padding-left: 10px; }
+            html[data-file-view="grid"] .file-table tbody td.selection-cell { padding: 0; }
+            html[data-file-view="grid"] .file-table .file-name > a:not(.file-thumbnail-link) { padding-right: 10px; padding-left: 10px; }
+            html[data-file-view="large-list"] .file-table .file-name > a.file-thumbnail-link {
                 width: 88px;
                 height: 56px;
                 flex-basis: 88px;
             }
-            .file-table.is-large-list-view .file-icon.folder {
+            html[data-file-view="large-list"] .file-table .file-icon.folder {
                 width: 88px;
                 height: 56px;
                 flex-basis: 88px;
@@ -1560,12 +1649,22 @@
             color: #e8eaed;
         }
         html[data-theme="dark"] .selection-count { color: #aeb4bd; }
+        html[data-theme="dark"][data-file-view="grid"] .file-table thead {
+            border-bottom-color: #34373d;
+        }
+        html[data-theme="dark"][data-file-view="grid"] .file-table thead th { color: #aeb4bd; }
         html[data-theme="dark"] .file-view-controls {
             border-color: #454a52;
             background: #24272b;
         }
         html[data-theme="dark"] .file-view-controls .file-view-button { color: #aeb4bd; }
         html[data-theme="dark"] .file-view-controls .file-view-button[aria-pressed="true"] {
+            color: #a8c7fa;
+            background: #26364d;
+        }
+        html[data-theme="dark"][data-file-view="grid"] #file-view-grid,
+        html[data-theme="dark"][data-file-view="large-list"] #file-view-large-list,
+        html[data-theme="dark"][data-file-view="list"] #file-view-list {
             color: #a8c7fa;
             background: #26364d;
         }
@@ -1577,24 +1676,24 @@
         html[data-theme="dark"] .file-table tbody tr:hover,
         html[data-theme="dark"] .root-list-item:hover,
         html[data-theme="dark"] .theme-setting:hover { background: #292c31; }
-        html[data-theme="dark"] .file-table.is-grid-view tbody tr {
+        html[data-theme="dark"][data-file-view="grid"] .file-table tbody tr {
             border-color: #34373d;
             background: #202226;
         }
-        html[data-theme="dark"] .file-table.is-grid-view tbody tr:hover {
+        html[data-theme="dark"][data-file-view="grid"] .file-table tbody tr:hover {
             border-color: #454a52;
             background: #292c31;
         }
-        html[data-theme="dark"] .file-table.is-grid-view tbody td:nth-child(4) { color: #aeb4bd; }
+        html[data-theme="dark"][data-file-view="grid"] .file-table tbody td:nth-child(4) { color: #aeb4bd; }
         html[data-theme="dark"] .file-thumbnail {
             border-bottom-color: #34373d;
             background: #292c31;
             color: #aeb4bd;
         }
-        html[data-theme="dark"] .file-table.is-large-list-view .file-thumbnail {
+        html[data-theme="dark"][data-file-view="large-list"] .file-table .file-thumbnail {
             border-color: #292c31;
         }
-        html[data-theme="dark"] .file-table.is-large-list-view .file-icon.folder {
+        html[data-theme="dark"][data-file-view="large-list"] .file-table .file-icon.folder {
             border-color: #292c31;
         }
 
@@ -2016,7 +2115,7 @@
                                     data-file-view="list"
                                     aria-label="List view"
                                     title="List view"
-                                    aria-pressed="true"
+                                    aria-pressed="false"
                                 >
                                     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                         <path d="M9 6h11M9 12h11M9 18h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
@@ -2057,6 +2156,7 @@
                                 <tr>
                                     <th class="selection-cell">
                                         <input id="select-all-items" class="selection-checkbox" type="checkbox" aria-label="Select all items">
+                                        <span class="grid-select-all-label">Select all</span>
                                     </th>
                                     <th scope="col">Name</th>
                                     <th class="hide-small" scope="col">Type</th>
@@ -2258,7 +2358,7 @@
                                         </td>
                                     </tr>
                                 {% else %}
-                                    <tr>
+                                    <tr class="empty-state-row">
                                         <td colspan="5">
                                             <div class="empty-state">
                                                 <strong>This folder is empty</strong>
@@ -3527,16 +3627,13 @@
                 const selectedItems = itemSelectionCheckboxes.filter((checkbox) => checkbox.checked);
                 selectionActions.hidden = selectedItems.length === 0;
                 backToParent.hidden = selectedItems.length > 0;
-                selectAllItems.disabled = itemSelectionCheckboxes.length === 0;
+                const hasItems = itemSelectionCheckboxes.length > 0;
+                const allSelected = hasItems && selectedItems.length === itemSelectionCheckboxes.length;
+                const partiallySelected = selectedItems.length > 0 && !allSelected;
+                selectAllItems.disabled = !hasItems;
                 selectionCount.textContent = `${selectedItems.length} selected`;
-                selectAllItems.checked = (
-                    itemSelectionCheckboxes.length > 0 &&
-                    selectedItems.length === itemSelectionCheckboxes.length
-                );
-                selectAllItems.indeterminate = (
-                    selectedItems.length > 0 &&
-                    selectedItems.length < itemSelectionCheckboxes.length
-                );
+                selectAllItems.checked = allSelected;
+                selectAllItems.indeterminate = partiallySelected;
             }
 
             itemSelectionCheckboxes.forEach((checkbox) => {
@@ -4012,7 +4109,7 @@
             const themeStorageError = document.getElementById("theme-storage-error");
             const fileTable = document.querySelector(".file-table");
             const fileViewButtons = Array.from(
-                document.querySelectorAll("[data-file-view]")
+                document.querySelectorAll(".file-view-button")
             );
 
             if (fileTable && fileViewButtons.length > 0) {
@@ -4021,6 +4118,10 @@
                     fileTable.querySelectorAll("[data-preview-src]")
                 );
                 let initialFileView = "list";
+                const savedView = document.documentElement.dataset.fileView;
+                initialFileView = savedView === "grid" || savedView === "large-list"
+                    ? savedView
+                    : "list";
                 previews.forEach((preview) => {
                     preview.addEventListener("error", () => {
                         const fallbackIcon = preview
@@ -4033,15 +4134,6 @@
                     }, { once: true });
                 });
 
-                try {
-                    const savedView = window.localStorage.getItem(fileViewStorageKey);
-                    initialFileView = savedView === "grid" || savedView === "large-list"
-                        ? savedView
-                        : "list";
-                } catch (error) {
-                    console.error("Could not read the saved file browser view.", error);
-                }
-
                 function loadPreview(preview) {
                     const previewUrl = preview.dataset.previewSrc;
                     if (previewUrl && !preview.hasAttribute("src")) {
@@ -4053,13 +4145,8 @@
                     const selectedView = (
                         view === "grid" || view === "large-list"
                     ) ? view : "list";
-                    const showGrid = selectedView === "grid";
                     const showPreviews = selectedView !== "list";
-                    fileTable.classList.toggle("is-grid-view", showGrid);
-                    fileTable.classList.toggle(
-                        "is-large-list-view",
-                        selectedView === "large-list"
-                    );
+                    document.documentElement.dataset.fileView = selectedView;
                     fileViewButtons.forEach((button) => {
                         button.setAttribute(
                             "aria-pressed",
