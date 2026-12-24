@@ -926,6 +926,19 @@
         .file-table.is-large-list-view .file-name { gap: 12px; }
         .file-table.is-large-list-view .file-icon:not(.folder) { display: none; }
 
+        .file-table.is-large-list-view .file-icon.folder {
+            width: 104px;
+            height: 66px;
+            flex: 0 0 104px;
+            border: 1px solid #f1f3f4;
+            border-radius: 8px;
+        }
+
+        .file-table.is-large-list-view .file-icon.folder svg {
+            width: 32px;
+            height: 32px;
+        }
+
         .file-table.is-large-list-view .file-name > a.file-thumbnail-link {
             display: block;
             width: 104px;
@@ -1391,6 +1404,11 @@
                 height: 56px;
                 flex-basis: 88px;
             }
+            .file-table.is-large-list-view .file-icon.folder {
+                width: 88px;
+                height: 56px;
+                flex-basis: 88px;
+            }
             .floating-actions {
                 right: var(--mobile-actions-right, 16px);
                 bottom: calc(var(--mobile-nav-bottom, 0px) + 82px + env(safe-area-inset-bottom, 0px));
@@ -1574,6 +1592,9 @@
             color: #aeb4bd;
         }
         html[data-theme="dark"] .file-table.is-large-list-view .file-thumbnail {
+            border-color: #292c31;
+        }
+        html[data-theme="dark"] .file-table.is-large-list-view .file-icon.folder {
             border-color: #292c31;
         }
 
