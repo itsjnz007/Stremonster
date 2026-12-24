@@ -8,9 +8,11 @@ import re
 import secrets
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
+import warnings
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -30,6 +32,7 @@ from flask import (
     redirect as flask_redirect,
     render_template,
     request,
+    send_file,
     send_from_directory,
     session,
     url_for,
@@ -87,14 +90,25 @@ _BROWSER_PREVIEW_MIME_TYPES = {
     "text/markdown",
     "text/plain",
     "video/mp4",
+    "video/mpeg",
     "video/ogg",
+    "video/quicktime",
     "video/webm",
+    "video/x-m4v",
+    "video/x-matroska",
+    "video/x-msvideo",
 }
 _LEGACY_FILE_BROWSER_DB_PATH = Path(CACHE_DIR).resolve() / "file_browser.sqlite3"
+_FILE_BROWSER_THUMBNAIL_CACHE_ROOT = (
+    Path(CACHE_DIR).resolve() / "file_browser_thumbnails"
+)
 _FILE_BROWSER_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
 _FILE_BROWSER_UPLOAD_SESSION_TTL = 24 * 60 * 60
 _FILE_BROWSER_UPLOAD_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 _FILE_BROWSER_SHARE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{22}")
+_FILE_BROWSER_THUMBNAIL_WIDTH = 360
+_FILE_BROWSER_THUMBNAIL_HEIGHT = 225
+_FILE_BROWSER_VIDEO_THUMBNAIL_TIMEOUT_SECONDS = 20
 
 
 class FileBrowserEntry(TypedDict):
@@ -103,7 +117,7 @@ class FileBrowserEntry(TypedDict):
     is_directory: bool
     size: int
     is_shared: bool
-    preview_type: Literal["image", "pdf", "video", "audio"] | None
+    preview_type: Literal["image", "pdf", "video", "audio", "text"] | None
 
 
 class FileBrowserRoot(TypedDict):
@@ -117,7 +131,7 @@ class FileBrowserRoot(TypedDict):
 
 def _get_file_browser_preview_type(
     filename: str,
-) -> Literal["image", "pdf", "video", "audio"] | None:
+) -> Literal["image", "pdf", "video", "audio", "text"] | None:
     preview_mimetype = mimetypes.guess_type(filename)[0]
     if preview_mimetype not in _BROWSER_PREVIEW_MIME_TYPES:
         return None
@@ -129,7 +143,242 @@ def _get_file_browser_preview_type(
         return "video"
     if preview_mimetype.startswith("audio/"):
         return "audio"
+    if preview_mimetype.startswith("text/"):
+        return "text"
     return None
+
+
+def _file_browser_thumbnail_cache_directory(file_path: Path) -> Path:
+    root = FILE_BROWSER_ROOT.resolve()
+    resolved_path = file_path.resolve(strict=False)
+    try:
+        relative_path = resolved_path.relative_to(root)
+    except ValueError as error:
+        raise ValueError("A thumbnail path must be inside the file-browser root.") from error
+    if not relative_path.parts:
+        raise ValueError("A file-browser root cannot have a thumbnail.")
+    cache_directory = _FILE_BROWSER_THUMBNAIL_CACHE_ROOT / relative_path
+    cache_root = _FILE_BROWSER_THUMBNAIL_CACHE_ROOT
+    if cache_root.is_symlink():
+        raise RuntimeError("The file-browser thumbnail cache path is a symlink.")
+    current_directory = cache_root
+    for path_part in cache_directory.relative_to(cache_root).parts:
+        current_directory = current_directory / path_part
+        if current_directory.is_symlink():
+            raise RuntimeError("A file-browser thumbnail cache path is a symlink.")
+    return cache_directory
+
+
+def _create_file_browser_thumbnail_cache_directory(file_path: Path) -> Path:
+    cache_directory = _file_browser_thumbnail_cache_directory(file_path)
+    cache_root = _FILE_BROWSER_THUMBNAIL_CACHE_ROOT
+    cache_root.mkdir(parents=True, exist_ok=True)
+    if cache_root.is_symlink() or not cache_root.is_dir():
+        raise RuntimeError("The file-browser thumbnail cache path is invalid.")
+
+    current_directory = cache_root
+    for path_part in cache_directory.relative_to(cache_root).parts:
+        current_directory = current_directory / path_part
+        if current_directory.is_symlink():
+            raise RuntimeError("A file-browser thumbnail cache path is a symlink.")
+        current_directory.mkdir(exist_ok=True)
+    return cache_directory
+
+
+def _render_file_browser_image_thumbnail(source_path: Path, output_path: Path) -> None:
+    from PIL import Image, ImageOps
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        with Image.open(source_path) as source_image:
+            source_image.seek(0)
+            if source_image.width * source_image.height > 80_000_000:
+                raise ValueError("The image is too large to create a file-browser preview.")
+            image = ImageOps.exif_transpose(source_image)
+            image.thumbnail(
+                (_FILE_BROWSER_THUMBNAIL_WIDTH, _FILE_BROWSER_THUMBNAIL_HEIGHT),
+                Image.Resampling.LANCZOS,
+            )
+            if image.mode in {"RGBA", "LA"} or "transparency" in image.info:
+                rgba_image = image.convert("RGBA")
+                thumbnail = Image.new("RGB", rgba_image.size, (241, 243, 244))
+                thumbnail.paste(rgba_image, mask=rgba_image.getchannel("A"))
+            else:
+                thumbnail = image.convert("RGB")
+            thumbnail.save(output_path, format="JPEG", quality=80, optimize=True)
+
+
+def _render_file_browser_pdf_thumbnail(source_path: Path, output_path: Path) -> None:
+    import pypdfium2 as pdfium
+    from PIL import Image
+
+    pdf = pdfium.PdfDocument(str(source_path))
+    try:
+        if not len(pdf):
+            raise ValueError("The PDF has no pages to preview.")
+        page = pdf.get_page(0)
+        try:
+            page_width, page_height = page.get_size()
+            if page_width <= 0 or page_height <= 0:
+                raise ValueError("The first PDF page has invalid dimensions.")
+            scale = min(
+                _FILE_BROWSER_THUMBNAIL_WIDTH / page_width,
+                _FILE_BROWSER_THUMBNAIL_HEIGHT / page_height,
+                1.0,
+            )
+            bitmap = page.render(scale=scale)
+            try:
+                image = bitmap.to_pil().convert("RGB")
+                image.thumbnail(
+                    (_FILE_BROWSER_THUMBNAIL_WIDTH, _FILE_BROWSER_THUMBNAIL_HEIGHT),
+                    Image.Resampling.LANCZOS,
+                )
+                image.save(output_path, format="JPEG", quality=80, optimize=True)
+            finally:
+                bitmap.close()
+        finally:
+            page.close()
+    finally:
+        pdf.close()
+
+
+def _render_file_browser_video_thumbnail(source_path: Path, output_path: Path) -> None:
+    ffmpeg_path = shutil.which("ffmpeg")
+    if ffmpeg_path is None:
+        raise RuntimeError("FFmpeg is required to create video thumbnails.")
+
+    width = _FILE_BROWSER_THUMBNAIL_WIDTH
+    height = _FILE_BROWSER_THUMBNAIL_HEIGHT
+    try:
+        subprocess.run(
+            [
+                ffmpeg_path,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-y",
+                "-i",
+                str(source_path),
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "1",
+                "-vf",
+                (
+                    f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
+                    "force_divisible_by=2,"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x202226"
+                ),
+                "-threads",
+                "1",
+                "-q:v",
+                "5",
+                str(output_path),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=_FILE_BROWSER_VIDEO_THUMBNAIL_TIMEOUT_SECONDS,
+        )
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(
+            f"FFmpeg could not create a thumbnail for {source_path.name}: "
+            f"{(error.stderr or '').strip()[-1000:]}"
+        ) from error
+
+
+def _get_or_create_file_browser_thumbnail(file_path: Path) -> Path | None:
+    preview_type = _get_file_browser_preview_type(file_path.name)
+    if preview_type not in {"image", "pdf", "video"}:
+        return None
+
+    try:
+        file_stat = file_path.stat()
+        cache_directory = _create_file_browser_thumbnail_cache_directory(file_path)
+        thumbnail_path = cache_directory / (
+            f"thumbnail-{file_stat.st_mtime_ns}-{file_stat.st_size}.jpg"
+        )
+        if thumbnail_path.is_symlink():
+            raise RuntimeError("A file-browser thumbnail is a symlink.")
+        if thumbnail_path.is_file():
+            return thumbnail_path
+
+        temporary_descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".thumbnail-",
+            suffix=".jpg",
+            dir=cache_directory,
+        )
+        os.close(temporary_descriptor)
+        temporary_path = Path(temporary_name)
+        try:
+            if preview_type == "image":
+                _render_file_browser_image_thumbnail(file_path, temporary_path)
+            elif preview_type == "pdf":
+                _render_file_browser_pdf_thumbnail(file_path, temporary_path)
+            else:
+                _render_file_browser_video_thumbnail(file_path, temporary_path)
+            if not temporary_path.is_file() or temporary_path.stat().st_size == 0:
+                raise RuntimeError("The file-browser thumbnail generator returned no image.")
+            os.replace(temporary_path, thumbnail_path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
+        for stale_thumbnail in cache_directory.glob("thumbnail-*.jpg"):
+            if stale_thumbnail != thumbnail_path:
+                try:
+                    stale_thumbnail.unlink()
+                except OSError as error:
+                    logger.warning(
+                        f"Could not remove a stale file-browser thumbnail: {error}"
+                    )
+        return thumbnail_path
+    except (
+        ImportError,
+        OSError,
+        RuntimeError,
+        ValueError,
+        Warning,
+        subprocess.SubprocessError,
+    ) as error:
+        logger.error(
+            f"Could not create a file-browser thumbnail for {file_path.name}: {error}"
+        )
+        return None
+
+
+def _move_file_browser_thumbnail_cache(source_path: Path, destination_path: Path) -> None:
+    try:
+        source_cache = _file_browser_thumbnail_cache_directory(source_path)
+        destination_cache = _file_browser_thumbnail_cache_directory(destination_path)
+        if source_cache.is_symlink():
+            raise RuntimeError("A file-browser thumbnail cache path is a symlink.")
+        if not source_cache.exists():
+            return
+        destination_cache.parent.mkdir(parents=True, exist_ok=True)
+        if destination_cache.is_symlink():
+            destination_cache.unlink()
+        elif destination_cache.is_dir():
+            shutil.rmtree(destination_cache)
+        elif destination_cache.exists():
+            destination_cache.unlink()
+        source_cache.rename(destination_cache)
+    except (OSError, RuntimeError, ValueError) as error:
+        logger.error(f"Could not move a file-browser thumbnail cache: {error}")
+
+
+def _delete_file_browser_thumbnail_cache(file_path: Path) -> None:
+    try:
+        cache_directory = _file_browser_thumbnail_cache_directory(file_path)
+        if cache_directory.is_symlink():
+            cache_directory.unlink()
+        elif cache_directory.is_dir():
+            shutil.rmtree(cache_directory)
+        elif cache_directory.exists():
+            cache_directory.unlink()
+    except (OSError, RuntimeError, ValueError) as error:
+        logger.error(f"Could not delete a file-browser thumbnail cache: {error}")
 
 
 class FileBrowserUploadSession(TypedDict):
@@ -626,6 +875,7 @@ def _rename_file_browser_root(old_name: str, new_name: str) -> bool:
         old_directory.rename(new_directory)
     except FileExistsError:
         return False
+    _move_file_browser_thumbnail_cache(old_directory, new_directory)
     return True
 
 
@@ -634,6 +884,7 @@ def _delete_file_browser_root(name: str) -> bool:
     if _get_root_passcode_hash(name) is None:
         return False
     shutil.rmtree(directory)
+    _delete_file_browser_thumbnail_cache(directory)
     return True
 
 
@@ -1145,6 +1396,7 @@ def file_browser_upload_chunk(upload_id: str) -> Response:
                 raise
 
         _remove_file_browser_upload_session(upload_id)
+    _get_or_create_file_browser_thumbnail(destination)
     response = jsonify({
         "uploaded_bytes": uploaded_size,
         "complete": True,
@@ -1708,19 +1960,40 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
         ):
             abort(403)
 
-        preview_mimetype = (
-            mimetypes.guess_type(target.name)[0]
-            if request.args.get("preview") == "1"
-            else None
-        )
+        preview_mimetype = mimetypes.guess_type(target.name)[0]
         inline_preview = preview_mimetype in _BROWSER_PREVIEW_MIME_TYPES
+        if request.args.get("thumbnail") == "1":
+            thumbnail_path = _get_or_create_file_browser_thumbnail(target)
+            if thumbnail_path is None:
+                abort(404)
+            response = send_file(thumbnail_path, mimetype="image/jpeg")
+            response.headers["Cache-Control"] = "private, no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
+
+        if request.args.get("preview") == "1" and inline_preview:
+            return Response(
+                render_template(
+                    "file_browser_preview.html",
+                    file_name=target.name,
+                    preview_type=_get_file_browser_preview_type(target.name),
+                    media_url=url_for(
+                        ".browse_files",
+                        relative_path=relative_target.as_posix(),
+                        media="1",
+                    ),
+                ),
+                mimetype="text/html",
+            )
+
+        inline_media = request.args.get("media") == "1" and inline_preview
         response = send_from_directory(
             str(root),
             relative_target.as_posix(),
-            mimetype=preview_mimetype if inline_preview else None,
-            as_attachment=not inline_preview,
+            mimetype=preview_mimetype if inline_media else None,
+            as_attachment=not inline_media,
         )
-        if inline_preview:
+        if inline_media:
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
     if not target.is_dir():
@@ -2040,6 +2313,10 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                     ):
                         source_path.rename(destination_path)
                         moved_paths.append((source_path, destination_path))
+                        _move_file_browser_thumbnail_cache(
+                            source_path,
+                            destination_path,
+                        )
                     _update_file_browser_shares_for_moved_paths(
                         root_name,
                         moved_paths,
@@ -2050,6 +2327,10 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                     for source_path, destination_path in reversed(moved_paths):
                         try:
                             destination_path.rename(source_path)
+                            _move_file_browser_thumbnail_cache(
+                                destination_path,
+                                source_path,
+                            )
                         except OSError as rollback_error:
                             rollback_failed = True
                             logger.error(
@@ -2099,6 +2380,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                         else:
                             path.unlink()
                         deleted_paths.append(deleted_path)
+                        _delete_file_browser_thumbnail_cache(deleted_path)
                 except OSError as exception:
                     _remove_file_browser_shares_for_deleted_paths(
                         root_name,
@@ -2135,6 +2417,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                 error = "Folders must be empty before they can be deleted."
                 status = 409
             else:
+                _delete_file_browser_thumbnail_cache(deleted_path)
                 _remove_file_browser_shares_for_deleted_paths(
                     root_name,
                     [deleted_path],
@@ -2165,6 +2448,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                         error = "A file or folder with that name already exists."
                         status = 409
                     else:
+                        _move_file_browser_thumbnail_cache(entry_path, new_path)
                         return flask_redirect(url_for(".browse_files", relative_path=current_path))
         elif action == "create_subdirectory":
             is_ajax_action = request.headers.get("X-Requested-With") == "XMLHttpRequest"
@@ -2238,6 +2522,7 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
                         except OSError:
                             destination.unlink(missing_ok=True)
                             raise
+                    _get_or_create_file_browser_thumbnail(destination)
                     uploaded_count += 1
 
                 if upload_errors:

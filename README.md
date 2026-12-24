@@ -37,6 +37,11 @@ Root folders are stored under `app/core/uploads` by default. Change
 `FILE_BROWSER_ROOT` in `app/config.py` or set the `FILE_BROWSER_ROOT`
 environment variable to use another directory.
 
+Image and first-page PDF thumbnails use Pillow and pypdfium2. First-frame video
+thumbnails require the `ffmpeg` executable to be available on `PATH`. Generated
+thumbnails are created after upload, reused until the source changes, and stored
+in `.cache/file_browser_thumbnails`.
+
 Generate a session secret with
 `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 `FILE_BROWSER_SESSION_SECRET` signs browser sessions and must remain stable

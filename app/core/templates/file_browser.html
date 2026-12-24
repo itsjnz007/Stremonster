@@ -792,7 +792,7 @@
 
         .file-table.is-grid-view tbody td.selection-cell {
             position: absolute;
-            z-index: 1;
+            z-index: 3;
             top: 10px;
             left: 10px;
             width: auto;
@@ -839,6 +839,7 @@
         }
 
         .file-thumbnail {
+            position: relative;
             display: none;
             width: 100%;
             aspect-ratio: 16 / 10;
@@ -851,16 +852,42 @@
 
         .file-table.is-grid-view .file-thumbnail { display: grid; }
 
+        .file-thumbnail-label {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: .04em;
+        }
+
+        .file-thumbnail-type-badge {
+            position: absolute;
+            z-index: 2;
+            top: 8px;
+            right: 8px;
+            padding: 5px 8px;
+            border: 1px solid #ffffff30;
+            border-radius: 999px;
+            color: #fff;
+            background: #202226d9;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: .04em;
+            line-height: 1.2;
+            pointer-events: none;
+        }
+
         .file-thumbnail-media {
+            position: relative;
+            z-index: 1;
             display: block;
             width: 100%;
             height: 100%;
             border: 0;
             object-fit: cover;
         }
-
-        .file-thumbnail-pdf { pointer-events: none; }
-        .file-thumbnail-label { font-size: 13px; font-weight: 600; letter-spacing: .04em; }
 
         .file-table.is-grid-view .file-name > a.file-thumbnail-link {
             display: block;
@@ -1165,6 +1192,21 @@
         .file-name a.file-thumbnail-link { display: none; }
 
         .file-name a:hover { color: #1a73e8; text-decoration: underline; }
+
+        .file-type-label {
+            flex: 0 0 auto;
+            padding: 3px 6px;
+            border-radius: 999px;
+            color: #5f6368;
+            background: #f1f3f4;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: .03em;
+            line-height: 1.2;
+        }
+
+        .file-table.is-grid-view .file-type-label,
+        .file-table.is-large-list-view .file-type-label { display: none; }
 
         .shared-link-indicator {
             display: inline-grid;
@@ -1577,6 +1619,10 @@
 
         html[data-theme="dark"] .file-icon { background: #292c31; }
         html[data-theme="dark"] .file-icon.folder { background: #3b3420; }
+        html[data-theme="dark"] .file-type-label {
+            color: #bdc1c6;
+            background: #303238;
+        }
         html[data-theme="dark"] .clear-selection { color: #a8c7fa; }
         html[data-theme="dark"] .clear-selection:hover { background: #30343a; }
         html[data-theme="dark"] .download-status { border-color: #35465f; color: #c2d7ff; background: #202b3c; }
@@ -2008,31 +2054,15 @@
                                                         aria-label="Open {{ entry.name }} in a new tab"
                                                     >
                                                         <div class="file-thumbnail" aria-hidden="true">
-                                                            {% if entry.preview_type == "image" %}
+                                                            {% if entry.preview_type in ["image", "pdf", "video"] %}
+                                                                <span class="file-thumbnail-type-badge">{{ entry.name.rsplit(".", 1)[-1]|upper if "." in entry.name else "FILE" }}</span>
                                                                 <img
                                                                     class="file-thumbnail-media"
-                                                                    data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1') }}"
+                                                                    data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, thumbnail='1') }}"
                                                                     loading="lazy"
                                                                     decoding="async"
                                                                     alt=""
                                                                 >
-                                                            {% elif entry.preview_type == "pdf" %}
-                                                                <iframe
-                                                                    class="file-thumbnail-media file-thumbnail-pdf"
-                                                                    data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1') }}#page=1&amp;toolbar=0&amp;navpanes=0"
-                                                                    loading="lazy"
-                                                                    tabindex="-1"
-                                                                    title="Preview of {{ entry.name }}"
-                                                                ></iframe>
-                                                            {% elif entry.preview_type == "video" %}
-                                                                <video
-                                                                    class="file-thumbnail-media"
-                                                                    data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1') }}"
-                                                                    data-preview-type="video"
-                                                                    muted
-                                                                    playsinline
-                                                                    preload="metadata"
-                                                                ></video>
                                                             {% else %}
                                                                 <span class="file-thumbnail-label">
                                                                     {{ "AUDIO" if entry.preview_type == "audio" else (entry.name.rsplit(".", 1)[-1]|upper if "." in entry.name else "FILE") }}
@@ -2054,6 +2084,11 @@
                                                         </svg>
                                                     {% endif %}
                                                 </span>
+                                                {% if not entry.is_directory %}
+                                                    <span class="file-type-label">
+                                                        {{ entry.name.rsplit(".", 1)[-1]|upper if "." in entry.name else "FILE" }}
+                                                    </span>
+                                                {% endif %}
                                                 <a
                                                     href="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1' if not entry.is_directory else None) }}"
                                                     {% if not entry.is_directory %}target="_blank" rel="noopener"{% endif %}
@@ -3944,8 +3979,10 @@
                 const previews = Array.from(
                     fileTable.querySelectorAll("[data-preview-src]")
                 );
-                let videoPreviewObserver = null;
                 let initialFileView = "list";
+                previews.forEach((preview) => {
+                    preview.addEventListener("error", () => preview.remove(), { once: true });
+                });
 
                 try {
                     const savedView = window.localStorage.getItem(fileViewStorageKey);
@@ -3982,40 +4019,7 @@
                     });
 
                     if (showPreviews) {
-                        previews
-                            .filter((preview) => preview.dataset.previewType !== "video")
-                            .forEach(loadPreview);
-                        const videoPreviews = previews.filter(
-                            (preview) => preview.dataset.previewType === "video"
-                        );
-                        if ("IntersectionObserver" in window) {
-                            videoPreviewObserver?.disconnect();
-                            videoPreviewObserver = new IntersectionObserver(
-                                (observedEntries, observer) => {
-                                    observedEntries.forEach((observedEntry) => {
-                                        if (
-                                            observedEntry.isIntersecting
-                                            && (
-                                                fileTable.classList.contains("is-grid-view")
-                                                || fileTable.classList.contains("is-large-list-view")
-                                            )
-                                        ) {
-                                            loadPreview(observedEntry.target);
-                                            observer.unobserve(observedEntry.target);
-                                        }
-                                    });
-                                },
-                                { rootMargin: "120px" }
-                            );
-                            videoPreviews
-                                .filter((preview) => !preview.hasAttribute("src"))
-                                .forEach((preview) => videoPreviewObserver.observe(preview));
-                        } else {
-                            videoPreviews.forEach(loadPreview);
-                        }
-                    } else {
-                        videoPreviewObserver?.disconnect();
-                        videoPreviewObserver = null;
+                        previews.forEach(loadPreview);
                     }
 
                     if (persist) {

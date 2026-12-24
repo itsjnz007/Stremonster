@@ -1,6 +1,8 @@
 # libtorrent - > install from apt instead. /////  sudo apt-get update && sudo apt-get install -y python3-libtorrent
 Flask
 flask_socketio
+Pillow>=10.0.0
+pypdfium2>=4.30.0,<5
 stream-zip==0.0.84
 requests
 playwright
