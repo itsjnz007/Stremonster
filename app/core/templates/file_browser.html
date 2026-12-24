@@ -931,7 +931,7 @@
             aspect-ratio: 16 / 10;
             place-items: center;
             overflow: hidden;
-            border: 0;
+            border-bottom: 1px solid #e8eaed;
             background: #f1f3f4;
             color: #5f6368;
         }
@@ -985,8 +985,12 @@
             width: 100%;
             height: 100%;
             border: 0;
+            opacity: 0;
             object-fit: cover;
+            transition: opacity .15s ease;
         }
+
+        .file-thumbnail-media.is-loaded { opacity: 1; }
 
         html[data-file-view="grid"] .file-table .file-name > a.file-thumbnail-link {
             display: block;
@@ -1040,7 +1044,7 @@
             display: grid;
             height: 100%;
             aspect-ratio: auto;
-            border: 0;
+            border: 1px solid #f1f3f4;
             border-radius: 8px;
         }
 
@@ -1686,8 +1690,12 @@
         }
         html[data-theme="dark"][data-file-view="grid"] .file-table tbody td:nth-child(4) { color: #aeb4bd; }
         html[data-theme="dark"] .file-thumbnail {
+            border-bottom-color: #34373d;
             background: #292c31;
             color: #aeb4bd;
+        }
+        html[data-theme="dark"][data-file-view="large-list"] .file-table .file-thumbnail {
+            border-color: #292c31;
         }
         html[data-theme="dark"][data-file-view="large-list"] .file-table .file-icon.folder {
             border-color: #292c31;
@@ -2186,7 +2194,7 @@
                                                         <div class="file-thumbnail" aria-hidden="true">
                                                             {% if entry.preview_type in ["image", "pdf", "video"] %}
                                                                 <span class="file-thumbnail-type-badge">{{ entry.name.rsplit(".", 1)[-1]|upper if "." in entry.name else "FILE" }}</span>
-                                                                <span class="file-thumbnail-fallback-icon" hidden>
+                                                                <span class="file-thumbnail-fallback-icon">
                                                                     <svg viewBox="0 0 24 24" fill="none">
                                                                         <path d="M6 3.8h7l5 5v11.4H6V3.8Z" fill="#fff" stroke="#7b8188" stroke-width="1.5" stroke-linejoin="round"/>
                                                                         <path d="M13 4v5h5" stroke="#7b8188" stroke-width="1.5" stroke-linejoin="round"/>
@@ -4119,6 +4127,15 @@
                     ? savedView
                     : "list";
                 previews.forEach((preview) => {
+                    preview.addEventListener("load", () => {
+                        preview.classList.add("is-loaded");
+                        const fallbackIcon = preview
+                            .closest(".file-thumbnail")
+                            ?.querySelector(".file-thumbnail-fallback-icon");
+                        if (fallbackIcon) {
+                            fallbackIcon.hidden = true;
+                        }
+                    }, { once: true });
                     preview.addEventListener("error", () => {
                         const fallbackIcon = preview
                             .closest(".file-thumbnail")
