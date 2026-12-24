@@ -20,7 +20,7 @@ from math import ceil, ldexp
 from pathlib import Path
 from stat import S_IFREG
 from threading import Lock
-from typing import TypeGuard, TypedDict, cast
+from typing import Literal, TypeGuard, TypedDict, cast
 
 from flask import (
     Blueprint,
@@ -103,6 +103,7 @@ class FileBrowserEntry(TypedDict):
     is_directory: bool
     size: int
     is_shared: bool
+    preview_type: Literal["image", "pdf", "video", "audio"] | None
 
 
 class FileBrowserRoot(TypedDict):
@@ -112,6 +113,23 @@ class FileBrowserRoot(TypedDict):
     is_protected: bool
     used_bytes: int
     storage_limit_bytes: int | None
+
+
+def _get_file_browser_preview_type(
+    filename: str,
+) -> Literal["image", "pdf", "video", "audio"] | None:
+    preview_mimetype = mimetypes.guess_type(filename)[0]
+    if preview_mimetype not in _BROWSER_PREVIEW_MIME_TYPES:
+        return None
+    if preview_mimetype.startswith("image/"):
+        return "image"
+    if preview_mimetype == "application/pdf":
+        return "pdf"
+    if preview_mimetype.startswith("video/"):
+        return "video"
+    if preview_mimetype.startswith("audio/"):
+        return "audio"
+    return None
 
 
 class FileBrowserUploadSession(TypedDict):
@@ -1637,6 +1655,7 @@ def file_browser_shared_file(
                 "is_directory": is_directory,
                 "size": 0 if is_directory else entry.stat().st_size,
                 "is_shared": False,
+                "preview_type": None,
             })
         entries.sort(
             key=lambda entry: (not entry["is_directory"], entry["name"].casefold())
@@ -2268,6 +2287,11 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
             "is_directory": is_directory,
             "size": 0 if is_directory else entry.stat().st_size,
             "is_shared": str(entry.resolve()) in shared_paths,
+            "preview_type": (
+                None
+                if is_directory
+                else _get_file_browser_preview_type(entry.name)
+            ),
         })
     entries.sort(key=lambda entry: (not entry["is_directory"], entry["name"].casefold()))
 

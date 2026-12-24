@@ -678,6 +678,28 @@
             gap: 10px;
         }
 
+        .file-view-controls {
+            display: flex;
+            align-items: center;
+            gap: 0;
+            overflow: hidden;
+            border: 1px solid #dadce0;
+            border-radius: 17px;
+            background: #fff;
+        }
+
+        .file-view-controls .file-view-button {
+            border: 0;
+            border-radius: 0;
+            color: #5f6368;
+            background: transparent;
+        }
+
+        .file-view-controls .file-view-button[aria-pressed="true"] {
+            color: #174ea6;
+            background: #e8f0fe;
+        }
+
         .selection-actions[hidden] { display: none; }
 
         .selection-count {
@@ -728,6 +750,160 @@
 
         .file-table tbody tr:last-child td { border-bottom: 0; }
         .file-table tbody tr:hover { background: #f8fafd; }
+
+        .file-table.is-grid-view {
+            display: block;
+            min-width: 0;
+            border-collapse: separate;
+        }
+
+        .file-table.is-grid-view thead { display: none; }
+
+        .file-table.is-grid-view tbody {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+            gap: 14px;
+            padding: 16px;
+        }
+
+        .file-table.is-grid-view tbody tr {
+            position: relative;
+            display: flex;
+            min-width: 0;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid #e0e3e7;
+            border-radius: 12px;
+            background: #fff;
+        }
+
+        .file-table.is-grid-view tbody tr:hover {
+            border-color: #c5d2e3;
+            background: #f8fafd;
+            box-shadow: 0 2px 8px #20212414;
+        }
+
+        .file-table.is-grid-view tbody td {
+            width: 100%;
+            height: auto;
+            padding: 8px 12px;
+            border: 0;
+        }
+
+        .file-table.is-grid-view tbody td.selection-cell {
+            position: absolute;
+            z-index: 1;
+            top: 10px;
+            left: 10px;
+            width: auto;
+            padding: 0;
+        }
+
+        .file-table.is-grid-view tbody td:nth-child(2) {
+            order: 1;
+            padding: 0;
+        }
+
+        .file-table.is-grid-view tbody td:nth-child(3) { display: none; }
+
+        .file-table.is-grid-view tbody td:nth-child(4) {
+            order: 2;
+            padding-top: 2px;
+            color: #5f6368;
+            font-size: 12px;
+        }
+
+        .file-table.is-grid-view tbody td:nth-child(5) {
+            order: 3;
+            padding-top: 4px;
+        }
+
+        .file-table.is-grid-view .file-name {
+            align-items: stretch;
+            flex-direction: column;
+            gap: 0;
+        }
+
+        .file-table.is-grid-view .file-icon:not(.folder) { display: none; }
+
+        .file-table.is-grid-view .file-icon.folder {
+            width: 100%;
+            height: 130px;
+            flex: 0 0 130px;
+            border-radius: 0;
+        }
+
+        .file-table.is-grid-view .file-icon.folder svg {
+            width: 56px;
+            height: 56px;
+        }
+
+        .file-thumbnail {
+            display: none;
+            width: 100%;
+            aspect-ratio: 16 / 10;
+            place-items: center;
+            overflow: hidden;
+            border-bottom: 1px solid #e8eaed;
+            background: #f1f3f4;
+            color: #5f6368;
+        }
+
+        .file-table.is-grid-view .file-thumbnail { display: grid; }
+
+        .file-thumbnail-media {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            object-fit: cover;
+        }
+
+        .file-thumbnail-pdf { pointer-events: none; }
+        .file-thumbnail-label { font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+
+        .file-table.is-grid-view .file-name > a.file-thumbnail-link {
+            display: block;
+            min-width: 0;
+            overflow: hidden;
+            padding: 0;
+            text-overflow: clip;
+            white-space: normal;
+        }
+
+        .file-table.is-grid-view .file-name > a:not(.file-thumbnail-link) {
+            padding: 10px 12px 4px;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
+
+        .file-table.is-grid-view .entry-actions {
+            flex-wrap: wrap;
+        }
+
+        .file-table.is-large-list-view tbody td { height: 82px; }
+
+        .file-table.is-large-list-view .file-name { gap: 12px; }
+        .file-table.is-large-list-view .file-icon:not(.folder) { display: none; }
+
+        .file-table.is-large-list-view .file-name > a.file-thumbnail-link {
+            display: block;
+            width: 104px;
+            height: 66px;
+            flex: 0 0 104px;
+            overflow: hidden;
+            border-radius: 8px;
+            text-overflow: clip;
+            white-space: normal;
+        }
+
+        .file-table.is-large-list-view .file-thumbnail {
+            display: grid;
+            height: 100%;
+            aspect-ratio: auto;
+            border: 1px solid #f1f3f4;
+            border-radius: 8px;
+        }
 
         .actions-cell { text-align: right; white-space: nowrap; }
 
@@ -986,6 +1162,8 @@
             white-space: nowrap;
         }
 
+        .file-name a.file-thumbnail-link { display: none; }
+
         .file-name a:hover { color: #1a73e8; text-decoration: underline; }
 
         .shared-link-indicator {
@@ -1149,6 +1327,15 @@
                 flex-wrap: nowrap;
             }
             .hide-small { display: none; }
+            .file-table.is-grid-view tbody { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; padding: 12px; }
+            .file-table.is-grid-view tbody td { padding-right: 10px; padding-left: 10px; }
+            .file-table.is-grid-view tbody td.selection-cell { padding: 0; }
+            .file-table.is-grid-view .file-name > a:not(.file-thumbnail-link) { padding-right: 10px; padding-left: 10px; }
+            .file-table.is-large-list-view .file-name > a.file-thumbnail-link {
+                width: 88px;
+                height: 56px;
+                flex-basis: 88px;
+            }
             .floating-actions {
                 right: var(--mobile-actions-right, 16px);
                 bottom: calc(var(--mobile-nav-bottom, 0px) + 82px + env(safe-area-inset-bottom, 0px));
@@ -1300,6 +1487,15 @@
             color: #e8eaed;
         }
         html[data-theme="dark"] .selection-count { color: #aeb4bd; }
+        html[data-theme="dark"] .file-view-controls {
+            border-color: #454a52;
+            background: #24272b;
+        }
+        html[data-theme="dark"] .file-view-controls .file-view-button { color: #aeb4bd; }
+        html[data-theme="dark"] .file-view-controls .file-view-button[aria-pressed="true"] {
+            color: #a8c7fa;
+            background: #26364d;
+        }
 
         html[data-theme="dark"] .file-table th,
         html[data-theme="dark"] .file-table td { border-bottom-color: #303238; }
@@ -1308,6 +1504,23 @@
         html[data-theme="dark"] .file-table tbody tr:hover,
         html[data-theme="dark"] .root-list-item:hover,
         html[data-theme="dark"] .theme-setting:hover { background: #292c31; }
+        html[data-theme="dark"] .file-table.is-grid-view tbody tr {
+            border-color: #34373d;
+            background: #202226;
+        }
+        html[data-theme="dark"] .file-table.is-grid-view tbody tr:hover {
+            border-color: #454a52;
+            background: #292c31;
+        }
+        html[data-theme="dark"] .file-table.is-grid-view tbody td:nth-child(4) { color: #aeb4bd; }
+        html[data-theme="dark"] .file-thumbnail {
+            border-bottom-color: #34373d;
+            background: #292c31;
+            color: #aeb4bd;
+        }
+        html[data-theme="dark"] .file-table.is-large-list-view .file-thumbnail {
+            border-color: #292c31;
+        }
 
         html[data-theme="dark"] .root-action-button,
         html[data-theme="dark"] .secondary-button,
@@ -1685,6 +1898,54 @@
                     <div class="card-heading">
                         <span>Files</span>
                         <div class="card-heading-actions">
+                            <div class="file-view-controls" role="group" aria-label="File view">
+                                <button
+                                    id="file-view-grid"
+                                    class="entry-action icon-action file-view-button"
+                                    type="button"
+                                    data-file-view="grid"
+                                    aria-label="Grid view"
+                                    title="Grid view"
+                                    aria-pressed="false"
+                                >
+                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <rect x="4" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.7"/>
+                                        <rect x="14" y="4" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.7"/>
+                                        <rect x="4" y="14" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.7"/>
+                                        <rect x="14" y="14" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.7"/>
+                                    </svg>
+                                </button>
+                                <button
+                                    id="file-view-large-list"
+                                    class="entry-action icon-action file-view-button"
+                                    type="button"
+                                    data-file-view="large-list"
+                                    aria-label="Large list view"
+                                    title="Large list view"
+                                    aria-pressed="false"
+                                >
+                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <rect x="3.5" y="5" width="6" height="6" rx="1" stroke="currentColor" stroke-width="1.6"/>
+                                        <path d="M12.5 7h8M12.5 10h8M3.5 15h17M3.5 19h17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                                    </svg>
+                                </button>
+                                <button
+                                    id="file-view-list"
+                                    class="entry-action icon-action file-view-button"
+                                    type="button"
+                                    data-file-view="list"
+                                    aria-label="List view"
+                                    title="List view"
+                                    aria-pressed="true"
+                                >
+                                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <path d="M9 6h11M9 12h11M9 18h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                                        <circle cx="4.5" cy="6" r="1" fill="currentColor"/>
+                                        <circle cx="4.5" cy="12" r="1" fill="currentColor"/>
+                                        <circle cx="4.5" cy="18" r="1" fill="currentColor"/>
+                                    </svg>
+                                </button>
+                            </div>
                             <a
                                 id="back-to-parent"
                                 class="entry-action icon-action"
@@ -1738,6 +1999,48 @@
                                         </td>
                                         <td>
                                             <div class="file-name">
+                                                {% if not entry.is_directory %}
+                                                    <a
+                                                        class="file-thumbnail-link"
+                                                        href="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1') }}"
+                                                        target="_blank"
+                                                        rel="noopener"
+                                                        aria-label="Open {{ entry.name }} in a new tab"
+                                                    >
+                                                        <div class="file-thumbnail" aria-hidden="true">
+                                                            {% if entry.preview_type == "image" %}
+                                                                <img
+                                                                    class="file-thumbnail-media"
+                                                                    data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1') }}"
+                                                                    loading="lazy"
+                                                                    decoding="async"
+                                                                    alt=""
+                                                                >
+                                                            {% elif entry.preview_type == "pdf" %}
+                                                                <iframe
+                                                                    class="file-thumbnail-media file-thumbnail-pdf"
+                                                                    data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1') }}#page=1&amp;toolbar=0&amp;navpanes=0"
+                                                                    loading="lazy"
+                                                                    tabindex="-1"
+                                                                    title="Preview of {{ entry.name }}"
+                                                                ></iframe>
+                                                            {% elif entry.preview_type == "video" %}
+                                                                <video
+                                                                    class="file-thumbnail-media"
+                                                                    data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1') }}"
+                                                                    data-preview-type="video"
+                                                                    muted
+                                                                    playsinline
+                                                                    preload="metadata"
+                                                                ></video>
+                                                            {% else %}
+                                                                <span class="file-thumbnail-label">
+                                                                    {{ "AUDIO" if entry.preview_type == "audio" else (entry.name.rsplit(".", 1)[-1]|upper if "." in entry.name else "FILE") }}
+                                                                </span>
+                                                            {% endif %}
+                                                        </div>
+                                                    </a>
+                                                {% endif %}
                                                 <span class="file-icon{% if entry.is_directory %} folder{% endif %}" aria-hidden="true">
                                                     {% if entry.is_directory %}
                                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -1751,7 +2054,10 @@
                                                         </svg>
                                                     {% endif %}
                                                 </span>
-                                                <a href="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1' if not entry.is_directory else None) }}">{{ entry.name }}</a>
+                                                <a
+                                                    href="{{ url_for('file_browser.browse_files', relative_path=entry.path, preview='1' if not entry.is_directory else None) }}"
+                                                    {% if not entry.is_directory %}target="_blank" rel="noopener"{% endif %}
+                                                >{{ entry.name }}</a>
                                                 {% if entry.is_shared %}
                                                     <span class="shared-link-indicator" role="img" aria-label="Shared item" title="Shared">
                                                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -3628,6 +3934,106 @@
             const themeStorageKey = "stremonster-file-browser-theme";
             const themeToggle = document.getElementById("dark-mode-toggle");
             const themeStorageError = document.getElementById("theme-storage-error");
+            const fileTable = document.querySelector(".file-table");
+            const fileViewButtons = Array.from(
+                document.querySelectorAll("[data-file-view]")
+            );
+
+            if (fileTable && fileViewButtons.length > 0) {
+                const fileViewStorageKey = "stremonster-file-browser-view";
+                const previews = Array.from(
+                    fileTable.querySelectorAll("[data-preview-src]")
+                );
+                let videoPreviewObserver = null;
+                let initialFileView = "list";
+
+                try {
+                    const savedView = window.localStorage.getItem(fileViewStorageKey);
+                    initialFileView = savedView === "grid" || savedView === "large-list"
+                        ? savedView
+                        : "list";
+                } catch (error) {
+                    console.error("Could not read the saved file browser view.", error);
+                }
+
+                function loadPreview(preview) {
+                    const previewUrl = preview.dataset.previewSrc;
+                    if (previewUrl && !preview.hasAttribute("src")) {
+                        preview.setAttribute("src", previewUrl);
+                    }
+                }
+
+                function setFileView(view, persist = true) {
+                    const selectedView = (
+                        view === "grid" || view === "large-list"
+                    ) ? view : "list";
+                    const showGrid = selectedView === "grid";
+                    const showPreviews = selectedView !== "list";
+                    fileTable.classList.toggle("is-grid-view", showGrid);
+                    fileTable.classList.toggle(
+                        "is-large-list-view",
+                        selectedView === "large-list"
+                    );
+                    fileViewButtons.forEach((button) => {
+                        button.setAttribute(
+                            "aria-pressed",
+                            String(button.dataset.fileView === selectedView)
+                        );
+                    });
+
+                    if (showPreviews) {
+                        previews
+                            .filter((preview) => preview.dataset.previewType !== "video")
+                            .forEach(loadPreview);
+                        const videoPreviews = previews.filter(
+                            (preview) => preview.dataset.previewType === "video"
+                        );
+                        if ("IntersectionObserver" in window) {
+                            videoPreviewObserver?.disconnect();
+                            videoPreviewObserver = new IntersectionObserver(
+                                (observedEntries, observer) => {
+                                    observedEntries.forEach((observedEntry) => {
+                                        if (
+                                            observedEntry.isIntersecting
+                                            && (
+                                                fileTable.classList.contains("is-grid-view")
+                                                || fileTable.classList.contains("is-large-list-view")
+                                            )
+                                        ) {
+                                            loadPreview(observedEntry.target);
+                                            observer.unobserve(observedEntry.target);
+                                        }
+                                    });
+                                },
+                                { rootMargin: "120px" }
+                            );
+                            videoPreviews
+                                .filter((preview) => !preview.hasAttribute("src"))
+                                .forEach((preview) => videoPreviewObserver.observe(preview));
+                        } else {
+                            videoPreviews.forEach(loadPreview);
+                        }
+                    } else {
+                        videoPreviewObserver?.disconnect();
+                        videoPreviewObserver = null;
+                    }
+
+                    if (persist) {
+                        try {
+                            window.localStorage.setItem(fileViewStorageKey, selectedView);
+                        } catch (error) {
+                            console.error("Could not save the file browser view.", error);
+                        }
+                    }
+                }
+
+                setFileView(initialFileView, false);
+                fileViewButtons.forEach((button) => {
+                    button.addEventListener("click", () => {
+                        setFileView(button.dataset.fileView);
+                    });
+                });
+            }
 
             function applyTheme(theme) {
                 const selectedTheme = theme === "dark" ? "dark" : "light";
