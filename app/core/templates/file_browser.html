@@ -879,6 +879,19 @@
             pointer-events: none;
         }
 
+        .file-thumbnail-fallback-icon {
+            position: absolute;
+            z-index: 1;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            color: #5f6368;
+            pointer-events: none;
+        }
+
+        .file-thumbnail-fallback-icon[hidden] { display: none; }
+        .file-thumbnail-fallback-icon svg { width: 48px; height: 48px; }
+
         .file-thumbnail-media {
             position: relative;
             z-index: 1;
@@ -2056,6 +2069,13 @@
                                                         <div class="file-thumbnail" aria-hidden="true">
                                                             {% if entry.preview_type in ["image", "pdf", "video"] %}
                                                                 <span class="file-thumbnail-type-badge">{{ entry.name.rsplit(".", 1)[-1]|upper if "." in entry.name else "FILE" }}</span>
+                                                                <span class="file-thumbnail-fallback-icon" hidden>
+                                                                    <svg viewBox="0 0 24 24" fill="none">
+                                                                        <path d="M6 3.8h7l5 5v11.4H6V3.8Z" fill="#fff" stroke="#7b8188" stroke-width="1.5" stroke-linejoin="round"/>
+                                                                        <path d="M13 4v5h5" stroke="#7b8188" stroke-width="1.5" stroke-linejoin="round"/>
+                                                                        <path d="M8.5 13h7m-7 3h7" stroke="#7b8188" stroke-width="1.4" stroke-linecap="round"/>
+                                                                    </svg>
+                                                                </span>
                                                                 <img
                                                                     class="file-thumbnail-media"
                                                                     data-preview-src="{{ url_for('file_browser.browse_files', relative_path=entry.path, thumbnail='1') }}"
@@ -3981,7 +4001,15 @@
                 );
                 let initialFileView = "list";
                 previews.forEach((preview) => {
-                    preview.addEventListener("error", () => preview.remove(), { once: true });
+                    preview.addEventListener("error", () => {
+                        const fallbackIcon = preview
+                            .closest(".file-thumbnail")
+                            ?.querySelector(".file-thumbnail-fallback-icon");
+                        if (fallbackIcon) {
+                            fallbackIcon.hidden = false;
+                        }
+                        preview.remove();
+                    }, { once: true });
                 });
 
                 try {
