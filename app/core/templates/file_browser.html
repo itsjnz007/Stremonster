@@ -888,6 +888,8 @@
         html[data-file-view="grid"] .file-table tbody td:nth-child(2) {
             order: 1;
             padding: 0;
+            width: calc(100% + 2px);
+            margin-left: -1px;
         }
 
         html[data-file-view="grid"] .file-table tbody td:nth-child(3) { display: none; }
@@ -1547,6 +1549,12 @@
                     padding: 12px 10px 12px 14px;
                     border-bottom: 1px solid #f1f3f4;
                 }
+                html[data-file-view="grid"] .file-table tbody tr:not(.empty-state-row) {
+                    padding: 0;
+                }
+                html[data-file-view="large-list"] .file-table tbody tr:not(.empty-state-row) {
+                    padding-bottom: 4px;
+                }
                 .file-table tbody tr:last-child { border-bottom: 0; }
                 .file-table tbody td {
                     height: auto;
@@ -1565,6 +1573,11 @@
                 .file-table tbody td:nth-child(3) { display: none; }
                 .file-table tbody td:nth-child(4) { grid-column: 3; grid-row: 1; width: auto; }
                 .file-table tbody td:nth-child(5) { grid-column: 1 / -1; grid-row: 2; width: auto; }
+                html[data-file-view="large-list"] .file-table tbody td:nth-child(5) {
+                    height: auto;
+                    padding-top: 6px;
+                    padding-bottom: 0;
+                }
                 .file-table tbody td[colspan] { grid-column: 1 / -1; }
                 .entry-actions {
                     flex-wrap: wrap;
