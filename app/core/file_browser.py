@@ -2367,37 +2367,33 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
             selected_paths = [target / name for name in selected_names]
             if any(path.is_symlink() or not path.exists() for path in selected_paths):
                 abort(404)
-            if any(path.is_dir() and any(path.iterdir()) for path in selected_paths):
-                error = "Selected folders must be empty before they can be deleted."
+            deleted_paths: list[Path] = []
+            try:
+                for path in selected_paths:
+                    deleted_path = path.resolve()
+                    if path.is_dir():
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink()
+                    deleted_paths.append(deleted_path)
+                    _delete_file_browser_thumbnail_cache(deleted_path)
+            except OSError as exception:
+                _remove_file_browser_shares_for_deleted_paths(
+                    root_name,
+                    deleted_paths,
+                )
+                if exception.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
+                    raise
+                error = "One or more selected items could not be deleted."
                 status = 409
             else:
-                deleted_paths: list[Path] = []
-                try:
-                    for path in selected_paths:
-                        deleted_path = path.resolve()
-                        if path.is_dir():
-                            path.rmdir()
-                        else:
-                            path.unlink()
-                        deleted_paths.append(deleted_path)
-                        _delete_file_browser_thumbnail_cache(deleted_path)
-                except OSError as exception:
-                    _remove_file_browser_shares_for_deleted_paths(
-                        root_name,
-                        deleted_paths,
-                    )
-                    if exception.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
-                        raise
-                    error = "One or more selected items could not be deleted."
-                    status = 409
-                else:
-                    _remove_file_browser_shares_for_deleted_paths(
-                        root_name,
-                        deleted_paths,
-                    )
-                    return flask_redirect(
-                        url_for(".browse_files", relative_path=current_path)
-                    )
+                _remove_file_browser_shares_for_deleted_paths(
+                    root_name,
+                    deleted_paths,
+                )
+                return flask_redirect(
+                    url_for(".browse_files", relative_path=current_path)
+                )
         elif action == "delete_entry":
             entry_name = request.form.get("entry_name", "")
             if not _is_valid_entry_name(entry_name):
@@ -2408,13 +2404,13 @@ def browse_files(relative_path: str) -> Response | WerkzeugResponse | tuple[str,
             deleted_path = entry_path.resolve()
             try:
                 if entry_path.is_dir():
-                    entry_path.rmdir()
+                    shutil.rmtree(entry_path)
                 else:
                     entry_path.unlink()
             except OSError as exception:
-                if exception.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                if exception.errno not in (errno.ENOTEMPTY, errno.EEXIST, errno.ENOENT):
                     raise
-                error = "Folders must be empty before they can be deleted."
+                error = "The selected item could not be deleted."
                 status = 409
             else:
                 _delete_file_browser_thumbnail_cache(deleted_path)

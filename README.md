@@ -65,9 +65,8 @@ browser session. Download, rename, and delete controls for files and subfolders
 are shown only inside an unlocked root. Folders and multiple selections are
 downloaded as individual files, not as an archive; browsers may ask permission
 for multiple downloads, and folder structure is not preserved. Selected items
-can also be deleted; all selected folders must be empty before a bulk delete
-can proceed. Root folders can be renamed or deleted from Home after entering
-their own or the admin passcode; only empty root folders can be deleted.
+can also be deleted, including folders and their contents. Root folders can be
+renamed or deleted from Home after entering their own or the admin passcode.
 Uploads use sequential 8 MiB chunks, so individual files can exceed the
 per-request body-size limit imposed by services such as Cloudflare. There is no
 configured total upload-size limit; available disk space and the hosting

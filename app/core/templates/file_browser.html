@@ -3791,8 +3791,7 @@
             deleteSelected.addEventListener("click", () => {
                 const selectedItems = itemSelectionCheckboxes.filter((checkbox) => checkbox.checked);
                 if (!selectedItems.length || !window.confirm(
-                    `Delete ${selectedItems.length} selected item${selectedItems.length === 1 ? "" : "s"}? ` +
-                    "Selected folders must be empty."
+                    `Delete ${selectedItems.length} selected item${selectedItems.length === 1 ? "" : "s"}?`
                 )) {
                     return;
                 }
