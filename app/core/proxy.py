@@ -41,6 +41,7 @@ class Proxy:
     """
     _speed_windows: ClassVar[dict[str, SpeedWindow]] = {}
     _speed_windows_lock: ClassVar[threading.Lock] = threading.Lock()
+    # _timer = time.time()
 
     @classmethod
     def _speed_window_for(cls, content_id: Optional[str]) -> SpeedWindow:
@@ -877,6 +878,7 @@ class Proxy:
     
     @staticmethod
     def redirect() -> Response:
+        # Proxy._timer = time.time()
         id = request.args.get("id")
         if not id: 
             logger.error("Missing 'id' parameter")
@@ -918,6 +920,53 @@ class Proxy:
         logger.info(f"Redirecting to proxied stream URL: {stream}")
         return Response(status=302, headers={"Location": stream})
 
+    @staticmethod
+    def redirect_subtitle() -> Response:
+        id = request.args.get("id")
+        if not id:
+            logger.error("Missing 'id' parameter")
+            return Response("Missing 'id' parameter", status=400)
+
+        idx = request.args.get("idx")
+        if not idx:
+            logger.error("Missing 'idx' parameter")
+            return Response("Missing 'idx' parameter", status=400)
+
+        subtitle_idx = request.args.get("subidx")
+        if not subtitle_idx:
+            logger.error("Missing 'subidx' parameter")
+            return Response("Missing 'subidx' parameter", status=400)
+
+        cache = web_cache.get(id)
+        if not cache:
+            logger.error(f"Stream not found for id {id}. Unable to process request.")
+            return Response("Stream not found", status=404)
+
+        current_index: Optional[int] = cache.get("current_index")
+        if current_index is None:
+            logger.error(f"Missing 'current_index' in cache for id {id}. Unable to process request.")
+            return Response("Missing 'current_index' in cache", status=404)
+
+        streams: Optional[list[list[dict[str, Any]]]] = cache.get("streams")
+        if not streams:
+            return Response("No streams found", status=404)
+
+        current_stream = streams[int(current_index)][int(idx)]
+        subtitles = current_stream.get("subtitles")
+        if not subtitles:
+            return Response("No subtitles found", status=404)
+
+        subtitle = subtitles[int(subtitle_idx)]
+        if subtitle.get("synced") is not True:
+            logger.error(f"Subtitle is not synchronized for id {id}")
+            return Response("Synchronized subtitle not found", status=404)
+
+        subtitle_url = subtitle.get("url")
+        if not subtitle_url:
+            return Response("Subtitle URL not found", status=404)
+
+        logger.info(f"Redirecting to synchronized subtitle URL: {subtitle_url}")
+        return Response(status=302, headers={"Location": subtitle_url})
 
     @staticmethod
     def proxy(content_type: Optional[str] = None) -> Response:
@@ -982,6 +1031,9 @@ class Proxy:
                     return Response("Stream aborted", status=503)
 
         try:
+            # if Proxy._timer + 10 < time.time():
+            #     raise Exception("Proxy request timed out after 10 seconds")
+            
             if request.method == "HEAD":
                 upstream_response = session.head(
                     media_url,

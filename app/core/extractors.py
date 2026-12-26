@@ -81,12 +81,28 @@ class StreamExtractor:
         if content_type == 'application/vnd.apple.mpegurl': return TUNNEL_URL + f"/redirect.m3u8?id={id}&idx={idx}"
         return TUNNEL_URL + f"/redirect?id={id}&idx={idx}"
 
+    def build_unified_subtitle_url(self, id: str, idx: int, subtitle_idx: int) -> str:
+        if not TUNNEL_URL:
+            raise Exception("TUNNEL_URL is not set. Please set it in the config.")
+        return TUNNEL_URL + f"/redirect.srt?id={id}&idx={idx}&subidx={subtitle_idx}"
+
     def build_web_response(self, id: str, type: str, streams: List[WebResponse], stream_idx: int, unified: bool = False) -> List[WebResponse]:
         imdb_id = id.split(':')[0] if type == 'series' else id
         responses: List[WebResponse] = []
         for idx, stream in enumerate(streams):
             title = "from\n" + stream["title"]
-            subtitles = stream["subtitles"]
+            subtitles: List[Subtitle] = [
+                {
+                    **subtitle,
+                    "url": self.build_unified_subtitle_url(id, idx, subtitle_idx),
+                    "id": "synced",
+                    "label": "Synced Subtitle",
+                    "subtitleFileName": "synced_subtitle.srt",
+                }
+                if subtitle.get("synced") is True
+                else subtitle
+                for subtitle_idx, subtitle in enumerate(stream["subtitles"])
+            ]
             if subtitles:
                 sync_states = [subtitle.get("synced") for subtitle in subtitles]
                 if all(sync_state is True for sync_state in sync_states):

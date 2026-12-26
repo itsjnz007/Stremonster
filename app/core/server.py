@@ -364,6 +364,10 @@ def redirect_mp4() -> Response:
         thread_pool_torrent.run_in_background(lambda _: prefetch_next_episode(id), delay=30)
     return Proxy.redirect()
 
+@app.route('/redirect.srt')
+def redirect_srt() -> Response:
+    return Proxy.redirect_subtitle()
+
 @app.route("/stream.m3u8")
 def proxy_m3u8():
     """Proxy endpoint for M3U8 playlists - ends with .m3u8 for Android compatibility"""
