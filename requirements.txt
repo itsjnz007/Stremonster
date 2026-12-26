@@ -1,4 +1,15 @@
-# libtorrent - > install from apt instead. /////  sudo apt-get update && sudo apt-get install -y python3-libtorrent
+# libtorrent (system install; not via pip)
+#
+# Linux (Debian/Ubuntu):
+# 1. Install: sudo apt-get update && sudo apt-get install -y python3-libtorrent
+# 2. Venv: Create with --system-site-packages (python3 -m venv .venv --system-site-packages)
+#
+# macOS (Homebrew):
+# 1. Install: brew install libtorrent-rasterbar
+# 2. Link: ln -s $(brew --prefix)/lib/python*/site-packages/libtorrent*.so .venv/lib/python*/site-packages/
+#
+# Verify (both): python -c "import libtorrent as lt; print(lt.__version__)"
+
 Flask
 flask_socketio
 Pillow>=10.0.0

@@ -926,6 +926,15 @@
             height: 56px;
         }
 
+        html[data-file-view="grid"] .file-table .file-name > a.folder-thumbnail-link {
+            display: block;
+            min-width: 0;
+            overflow: hidden;
+            padding: 0;
+            text-overflow: clip;
+            white-space: normal;
+        }
+
         .file-thumbnail {
             position: relative;
             display: none;
@@ -1003,7 +1012,7 @@
             white-space: normal;
         }
 
-        html[data-file-view="grid"] .file-table .file-name > a:not(.file-thumbnail-link) {
+        html[data-file-view="grid"] .file-table .file-name > a:not(.file-thumbnail-link):not(.folder-thumbnail-link) {
             padding: 10px 12px 4px;
             overflow-wrap: anywhere;
             white-space: normal;
@@ -1309,6 +1318,11 @@
 
         .file-name a.file-thumbnail-link { display: none; }
 
+        .file-name a.folder-thumbnail-link {
+            display: inline-flex;
+            flex: 0 0 auto;
+        }
+
         .file-name a:hover { color: #1a73e8; text-decoration: underline; }
 
         .file-type-label {
@@ -1493,7 +1507,7 @@
             html[data-file-view="grid"] .file-table tbody { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; padding: 12px; }
             html[data-file-view="grid"] .file-table tbody td { padding-right: 10px; padding-left: 10px; }
             html[data-file-view="grid"] .file-table tbody td.selection-cell { padding: 0; }
-            html[data-file-view="grid"] .file-table .file-name > a:not(.file-thumbnail-link) { padding-right: 10px; padding-left: 10px; }
+            html[data-file-view="grid"] .file-table .file-name > a:not(.file-thumbnail-link):not(.folder-thumbnail-link) { padding-right: 10px; padding-left: 10px; }
             html[data-file-view="large-list"] .file-table .file-name > a.file-thumbnail-link {
                 width: 88px;
                 height: 56px;
@@ -2229,6 +2243,13 @@
                                                         </div>
                                                     </a>
                                                 {% endif %}
+                                                {% if entry.is_directory %}
+                                                    <a
+                                                        class="folder-thumbnail-link"
+                                                        href="{{ url_for('file_browser.browse_files', relative_path=entry.path) }}"
+                                                        aria-label="Open folder {{ entry.name }}"
+                                                    >
+                                                {% endif %}
                                                 <span class="file-icon{% if entry.is_directory %} folder{% endif %}" aria-hidden="true">
                                                     {% if entry.is_directory %}
                                                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -2242,6 +2263,9 @@
                                                         </svg>
                                                     {% endif %}
                                                 </span>
+                                                {% if entry.is_directory %}
+                                                    </a>
+                                                {% endif %}
                                                 {% if not entry.is_directory %}
                                                     <span class="file-type-label">
                                                         {{ entry.name.rsplit(".", 1)[-1]|upper if "." in entry.name else "FILE" }}
