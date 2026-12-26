@@ -10,6 +10,17 @@
 #
 # Verify (both): python -c "import libtorrent as lt; print(lt.__version__)"
 
+# mpv (system install; CLI binary for subprocess/playback)
+#
+# Linux (Debian/Ubuntu):
+# 1. Install: sudo apt-get update && sudo apt-get install -y mpv
+#
+# macOS (Homebrew):
+# 1. Install: brew install mpv
+# 2. Optional GUI app: brew install --cask mpv
+#
+# Verify (both): mpv --version
+
 Flask
 flask_socketio
 Pillow>=10.0.0
